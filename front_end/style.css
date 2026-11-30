@@ -266,7 +266,7 @@ audio, video.player { width: 100%; border-radius: 14px; }
 .drop { border: 1.5px dashed var(--border); border-radius: 16px; padding: 16px; text-align: center; cursor: pointer; display: block; }
 .drop:hover { border-color: var(--accent); }
 .drop svg { width: 20px; height: 20px; vertical-align: -4px; margin-right: 4px; color: var(--accent-2); }
-.notice svg, .card svg:not(.chart):not(.radar):not([viewBox="0 0 120 120"]) { max-width: 28px; max-height: 28px; }
+.notice svg, .card svg:not(.chart):not(.radar):not(.res-em):not([viewBox="0 0 120 120"]) { max-width: 28px; max-height: 28px; }
 .progress-line { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .progress-line i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
 
@@ -1012,6 +1012,30 @@ a.linkbtn.center { display: block; text-align: center; margin-top: 4px; }
 .board-row .fr-ava .dot-online { width: 12px; height: 12px; }
 
 /* Recent matches: laurel hexagon emblem (replaces the result tile) */
-.hist .res-mark { flex: none; width: 52px; display: grid; place-items: center; }
+.hist .res-mark { flex: none; width: 62px; display: grid; place-items: center; }
 .res-em { display: block; filter: drop-shadow(0 3px 5px rgba(0,0,0,.18)); transition: transform .15s ease; }
 .hist:hover .res-em { transform: translateY(-1px) scale(1.04); }
+
+/* Recent matches emblems: a little life (user, 2026-12-01) */
+.hist .res-mark { animation: resPop .55s cubic-bezier(.3, 1.6, .5, 1) both; }
+.hist:nth-child(2) .res-mark { animation-delay: .06s; } .hist:nth-child(3) .res-mark { animation-delay: .12s; }
+.hist:nth-child(4) .res-mark { animation-delay: .18s; } .hist:nth-child(5) .res-mark { animation-delay: .24s; }
+.hist:nth-child(n+6) .res-mark { animation-delay: .3s; }
+@keyframes resPop { from { transform: scale(.4) rotate(-14deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.res-em .res-mk, .res-em .res-lr, .res-em .res-ck { transform-box: fill-box; transform-origin: center; }
+.res-em .res-sw { animation: resSweep 4.5s ease-in-out infinite; }
+@keyframes resSweep { 0%, 70% { transform: skewX(-20deg) translateX(0); } 100% { transform: skewX(-20deg) translateX(95px); } }
+.r-win .res-mk { animation: resRise 2.2s ease-in-out infinite; }
+@keyframes resRise { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-1.5px); } }
+.r-win .res-lr { transform-origin: 50% 100%; animation: resSway 3.2s ease-in-out infinite; }
+@keyframes resSway { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+.r-loss { animation: resShake .5s .55s ease-in-out 1 both; }
+@keyframes resShake { 0%, 100% { transform: none; } 20% { transform: translateX(-2px) rotate(-3deg); } 40% { transform: translateX(2px) rotate(2deg); }
+  60% { transform: translateX(-1px) rotate(-1deg); } 80% { transform: translateX(1px); } }
+.r-loss .res-ck { animation: resCrack .35s .6s ease-out both; }
+@keyframes resCrack { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+.r-draw .res-mk { animation: resTilt 3s ease-in-out infinite; }
+@keyframes resTilt { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .hist .res-mark, .res-em, .res-em * { animation: none !important; }
+}

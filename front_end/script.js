@@ -1147,33 +1147,62 @@ const RES_EM = {
 function resultEmblem(result, size = 50) {
   const k = RES_EM[result] ? result : "none", c = RES_EM[k], id = `rs${++resN}`;
   const hex = (r) => [-90, -30, 30, 90, 150, 210].map((a) => { const t = a * Math.PI / 180; return `${(38 + r * Math.cos(t)).toFixed(1)},${(35 + r * Math.sin(t)).toFixed(1)}`; }).join(" ");
-  const leaves = (side) => [[0, 52, -20], [-3, 43, -5], [-4, 33, 12], [-2, 23, 30], [3, 14, 52]].map(([dx, y, rot]) => {
-    const x = side < 0 ? 9 + dx : 67 - dx, r = side < 0 ? rot : -rot;
-    return `<ellipse cx="${x}" cy="${y}" rx="3.2" ry="6.4" transform="rotate(${r} ${x} ${y})" fill="url(#${id}l)" stroke="#3B6D11" stroke-width=".6"/>`;
-  }).join("");
-  const laurel = k === "win" ? `<path d="M14 60 C3 48 3 24 15 11 M62 60 C73 48 73 24 61 11" fill="none" stroke="#639922" stroke-width="1.6" stroke-linecap="round"/>${leaves(-1)}${leaves(1)}` : "";
+  // laurels: two thin curved twigs along the lower sides, pointed leaves in pairs that get smaller toward the tip
+  const twig = (mirror) => {
+    const X = (x) => (mirror ? 76 - x : x);
+    const P = [[32, 64], [11, 59], [13, 23]];                // close along the lower sides, over the rim
+    const at = (u) => { const v = 1 - u;
+      return [v * v * P[0][0] + 2 * v * u * P[1][0] + u * u * P[2][0], v * v * P[0][1] + 2 * v * u * P[1][1] + u * u * P[2][1]]; };
+    const leaf = (u, out) => {
+      const [x, y] = at(u), [x2, y2] = at(Math.min(1, u + .02));
+      const ang = Math.atan2(y2 - y, x2 - x) * 180 / Math.PI + (out ? -38 : 38);
+      const L = 6.4 - 3.2 * u, W = L * .42;                   // smaller toward the tip
+      const a2 = mirror ? 180 - ang : ang;
+      return `<path d="M0 0 C${(L * .35).toFixed(1)} ${(-W).toFixed(1)} ${(L * .8).toFixed(1)} ${(-W * .7).toFixed(1)} ${L.toFixed(1)} 0 C${(L * .8).toFixed(1)} ${(W * .7).toFixed(1)} ${(L * .35).toFixed(1)} ${W.toFixed(1)} 0 0Z"
+        transform="translate(${X(x).toFixed(1)} ${y.toFixed(1)}) rotate(${a2.toFixed(1)})" fill="url(#${id}l)" stroke="#2F5A0C" stroke-width=".45"/>`;
+    };
+    const stem = `<path d="M${X(P[0][0])} ${P[0][1]} Q${X(P[1][0])} ${P[1][1]} ${X(P[2][0])} ${P[2][1]}" fill="none" stroke="#4E7A1A" stroke-width="1.1" stroke-linecap="round"/>`;
+    return stem + [.14, .3, .46, .62, .78].map((u) => leaf(u, true) + leaf(u + .06, false)).join("") + leaf(.96, true);
+  };
+  const laurel = k === "win" ? twig(false) + twig(true) : "";
   const mark = {
     win: `<path d="M28 36 L38 26 L48 36 M28 45 L38 35 L48 45" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
     loss: `<path d="M28 31 L38 41 L48 31" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
     draw: `<path d="M28 31 H48 M28 40 H48" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
     none: `<path d="M29 35 H47" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
   }[k];
-  // loss: hairline cracks running in from the rim, and one small chip off the top-right corner
-  const cracks = k === "loss" ? `<g fill="none" stroke="${c.line}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity=".85">
-      <path d="M44 9.5 L41 16 L45 20 L40.5 25"/><path d="M41 16 L36.5 18"/>
-      <path d="M18 47 L23.5 45 L25 50.5 L30 52"/><path d="M60 41 L54.5 43.5"/></g>
-    <path d="M58.6 21 L63 19.5 L61.5 25 Z" fill="${c.line}" opacity=".55"/>` : "";
-  return `<svg class="res-em" width="${size}" height="${Math.round(size * 72 / 76)}" viewBox="0 0 76 72" role="img" aria-label="${esc(t("res_" + (k === "none" ? "loss" : k)))}">
+  // loss: one real-looking crack from the top-right corner: a jagged split that is wide at the corner and thins out,
+  // with a light edge along one side (the broken lip catching light) and two hairline branches
+  const crack = () => {
+    const pts = [[64, 20], [59.5, 22.6], [57.6, 26.2], [54.2, 28.4], [52.9, 32.6], [49.4, 35], [50.2, 38.9], [46.6, 42.3], [45.2, 46.8], [41.8, 50.6]];
+    const L = [], R = [], Hi = [];
+    pts.forEach(([x, y], i) => {
+      const [px, py] = pts[Math.max(0, i - 1)], [nx, ny] = pts[Math.min(pts.length - 1, i + 1)];
+      let dx = nx - px, dy = ny - py; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+      const w = 1.7 * (1 - i / (pts.length - 1)) + .15;      // wide at the corner, thin at the end
+      L.push(`${(x - dy * w).toFixed(2)},${(y + dx * w).toFixed(2)}`);
+      R.unshift(`${(x + dy * w).toFixed(2)},${(y - dx * w).toFixed(2)}`);
+      Hi.push(`${(x + dy * (w + .75)).toFixed(2)},${(y - dx * (w + .75)).toFixed(2)}`);
+    });
+    return `<g class="res-ck"><polygon points="${L.concat(R).join(" ")}" fill="${c.line}"/>
+      <polyline points="${Hi.join(" ")}" fill="none" stroke="#fff" stroke-width=".7" stroke-opacity=".45" stroke-linejoin="round"/>
+      <path d="M54.2 28.4 L51.6 27.1 L49.8 27.9" fill="none" stroke="${c.line}" stroke-width=".7" stroke-linecap="round" opacity=".8"/>
+      <path d="M49.4 35 L52.6 36.6" fill="none" stroke="${c.line}" stroke-width=".55" stroke-linecap="round" opacity=".7"/>
+      <path d="M61 18.4 L64.4 20.2 L62 23.3 L60.3 21.4 Z" fill="${c.line}" opacity=".6"/></g>`;
+  };
+  const cracks = k === "loss" ? crack() : "";
+  return `<svg class="res-em r-${k}" width="${size}" height="${Math.round(size * 72 / 76)}" viewBox="0 0 76 72" role="img" aria-label="${esc(t("res_" + (k === "none" ? "loss" : k)))}">
     <defs><linearGradient id="${id}r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.rim[0]}"/><stop offset="1" stop-color="${c.rim[1]}"/></linearGradient>
       <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.face[0]}"/><stop offset="1" stop-color="${c.face[1]}"/></linearGradient>
-      <linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C0DD97"/><stop offset="1" stop-color="#639922"/></linearGradient>
+      <linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9CCB4E"/><stop offset=".5" stop-color="#D8EE93"/><stop offset="1" stop-color="#7DAE2E"/></linearGradient>
       <clipPath id="${id}c"><polygon points="${hex(24)}"/></clipPath></defs>
-    ${laurel}
     <polygon points="${hex(30)}" fill="url(#${id}r)" stroke="${c.line}" stroke-width="1.4" stroke-linejoin="round"/>
     <polygon points="${hex(24)}" fill="url(#${id}f)" stroke="${c.line}" stroke-width="1" stroke-opacity=".5" stroke-linejoin="round"/>
     ${cracks}
-    <g clip-path="url(#${id}c)"><path d="M10 22 L38 6 L66 22 V28 Q38 18 10 32 Z" fill="#fff" opacity=".2"/></g>
-    ${mark}</svg>`;
+    <g clip-path="url(#${id}c)"><path d="M10 22 L38 6 L66 22 V28 Q38 18 10 32 Z" fill="#fff" opacity=".2"/>
+      <rect class="res-sw" x="-6" y="0" width="9" height="72" fill="#fff" opacity=".35" transform="skewX(-20)"/></g>
+    ${laurel ? `<g class="res-lr" style="filter:drop-shadow(0 .6px .6px rgba(0,0,0,.35))">${laurel}</g>` : ""}
+    <g class="res-mk">${mark}</g></svg>`;
 }
 
 function emblem(r, size = 52, bare = false) {
@@ -1266,7 +1295,7 @@ async function viewRanked() {
       <div class="card"><div class="card-title">${esc(t("recent_matches"))}</div>
         ${d.history.length ? d.history.map((h) => `
           <div class="hist" onclick="location.hash='#/match/${h.id}'">
-            <div class="res-mark">${resultEmblem(h.result, 50)}</div>
+            <div class="res-mark">${resultEmblem(h.result, 60)}</div>
             <div class="meta"><div class="t">${esc(h.opp_name)}${h.kind === "friendly" ? ` <span class="tag accent">${esc(t("friendly_tag"))}</span>` : ""}</div>
               <div class="s">${h.me ?? "–"} : ${h.opp ?? "–"} · ${esc(fmtDate(h.created * 1000, true))}</div></div>
             ${h.analysis ? `<a class="an-chip" href="#/analysis/${h.id}" onclick="event.stopPropagation()" title="${esc(t("see_analysis"))}">${icon("spark")}</a>` : ""}
