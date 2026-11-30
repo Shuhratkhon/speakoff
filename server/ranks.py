@@ -7,6 +7,7 @@ A season lasts 1 calendar month (decided 2026-11-23). At a new season: Copper st
 """
 
 from datetime import date, timedelta
+from server import clock
 
 RANKS = ["copper", "bronze", "silver", "gold", "platinum", "diamond", "master"]
 RANK_SIZE = 300
@@ -61,7 +62,7 @@ def rank_floor(name):
 
 
 def season_id(d=None):
-    d = d or date.today()
+    d = d or clock.today()
     return f"{d.year}-{d.month}"
 
 
@@ -82,9 +83,9 @@ def country_change(user):
     week_end = start + timedelta(days=COUNTRY_WEEK - 1)
     if not user["country"]:
         return {"ok": True, "first": True}
-    if date.today() <= week_end and user["country_changed"] != season_id():
+    if clock.today() <= week_end and user["country_changed"] != season_id():
         return {"ok": True, "until": week_end.isoformat()}
-    nxt = start if date.today() < start else end
+    nxt = start if clock.today() < start else end
     return {"ok": False, "from": nxt.isoformat(), "to": (nxt + timedelta(days=COUNTRY_WEEK - 1)).isoformat()}
 
 

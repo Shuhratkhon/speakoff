@@ -1,3 +1,5 @@
+const APP_TZ = "Asia/Seoul";            // one clock for everyone (server/clock.py)
+const BUSY = ["match", "mock", "record", "queue"];   // busy states (yellow): cannot play right now
 /* Speakoff website: one page, screens switched by the address (#/home, #/record, ...).
    Talks to the Flask server (server/app.py) through /api/... */
 
@@ -175,7 +177,7 @@ document.addEventListener("click", (e) => {
 const ROUTES = {
   welcome: viewWelcome, signup: viewSignup, verify: viewVerify, create: viewCreate, signin: viewSignin, forgot: viewForgot,
   home: viewHome, progress: viewProgress, record: viewRecord, ranked: viewRanked, profile: viewProfile,
-  result: viewResult, plans: viewPlans, match: viewMatch, u: viewUser, friends: viewFriends, challenge: viewChallenge, leaderboard: viewLeaderboard, shop: viewShop, mock: viewMock, setup: viewSetup, privacy: viewPrivacy,
+  result: viewResult, analysis: (id) => viewResult(id, true), plans: viewPlans, match: viewMatch, u: viewUser, friends: viewFriends, challenge: viewChallenge, leaderboard: viewLeaderboard, shop: viewShop, mock: viewMock, setup: viewSetup, privacy: viewPrivacy,
 };
 const PUBLIC = new Set(["welcome", "signup", "verify", "create", "signin", "forgot"]);
 let leaveHooks = [];
@@ -190,7 +192,7 @@ async function route() {
   const authScreen = PUBLIC.has(view);
   tabbar.hidden = authScreen;
   app.className = authScreen ? "auth" : "";
-  const tab = { result: "progress", plans: "profile", match: "ranked", u: "ranked", friends: "profile", challenge: "profile", leaderboard: "ranked", shop: "home", mock: "record" }[view] || view;
+  const tab = { result: "progress", analysis: "ranked", plans: "profile", match: "ranked", u: "ranked", friends: "profile", challenge: "profile", leaderboard: "ranked", shop: "home", mock: "record" }[view] || view;
   tabbar.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
   S.view = view;
@@ -516,7 +518,7 @@ async function viewHome() {
   S.usage = data.usage;
   if (data.calendar) S.me.credits = data.calendar.credits;
   const u = data.usage, last = data.last;
-  const today = new Date().toLocaleDateString(S.lang === "zh" ? "zh-CN" : S.lang, { weekday: "long", month: "long", day: "numeric" });
+  const today = new Date().toLocaleDateString(S.lang === "zh" ? "zh-CN" : S.lang, { weekday: "long", month: "long", day: "numeric", timeZone: APP_TZ });
   render(`
     <div class="page-head"><div><div class="date">${esc(today)}</div><h1>${esc(t("hello", { name: S.me.username }))}</h1></div>
       <a href="#/profile">${avatarHtml(S.me.card, 48)}</a></div>
@@ -801,8 +803,9 @@ async function viewRecord(arg) {
 }
 
 // ------------------------------------------------------------------ result
-async function viewResult(id) {
-  let r = await api(`/api/recordings/${id}`);
+async function viewResult(id, ranked) {
+  // ranked = my answer in a ranked match (same page; no keep / voice buttons, the audio comes from the match)
+  let r = await api(ranked ? `/api/ranked/match/${id}/analysis` : `/api/recordings/${id}`);
   if (!r.id) { render(`<div class="card empty">404</div>`); return; }
   if (r.status === "queued" || r.status === "running") {
     render(`
@@ -838,8 +841,9 @@ async function viewResult(id) {
   };
   const g = r.grammar, f = r.fluency, v = r.vocabulary, p = r.pronunciation, cam = r.camera;
   render(`
+    ${r.ranked ? `<div class="page-head">${backBtn("#/match/" + r.id)}</div>` : ""}
     <div class="page-head"><div><div class="date">${esc(fmtDate(r.created, true))} · ${esc(t(r.mode === "video" ? "mode_video" : "mode_audio"))}</div>
-      <h1>${esc(t("overall"))}</h1></div>${r.is_daily ? `<span class="tag accent">${esc(t("daily_badge"))}</span>` : r.is_mock ? `<span class="tag accent">${esc(t("mock_short"))}</span>` : ""}</div>
+      <h1>${esc(t("overall"))}</h1></div>${r.ranked ? `<span class="tag accent">${icon("trophy")} ${esc(t("tab_ranked"))}</span>` : r.is_daily ? `<span class="tag accent">${esc(t("daily_badge"))}</span>` : r.is_mock ? `<span class="tag accent">${esc(t("mock_short"))}</span>` : ""}</div>
     <div class="stack">
       ${r.question ? `<div class="card"><div class="card-title">${esc(t("question"))}</div><p>${esc(r.question)}</p></div>` : ""}
       <div class="card row" style="gap:18px">
@@ -871,7 +875,7 @@ async function viewResult(id) {
 
       ${r.feedback ? `<div class="card">
         <div class="row between" style="margin-bottom:12px"><h2>${esc(t("feedback"))}</h2>
-          <button class="btn small" id="play">${icon("play")} ${esc(t("play_feedback"))}</button></div>
+          ${r.ranked ? "" : `<button class="btn small" id="play">${icon("play")} ${esc(t("play_feedback"))}</button>`}</div>
         <audio id="voice" hidden controls></audio>
         <div class="feedback-text">${r.feedback.split("\n").map((x) => `<p>${esc(x)}</p>`).join("")}</div>
       </div>` : ""}
@@ -913,10 +917,12 @@ async function viewResult(id) {
       </div></details>` : ""}
 
       <details class="acc"><summary>${esc(t("transcript"))}</summary><div class="acc-body"><p>${esc(r.transcript)}</p></div></details>
+      ${r.ranked ? (r.audio ? `<div class="card"><div class="card-title">${esc(t("your_recording"))}</div>
+        <audio src="/api/ranked/match/${r.id}/audio" controls preload="none" style="margin-top:10px"></audio></div>` : "") : `
       <div class="card"><div class="row between"><div class="card-title" style="margin:0">${esc(t("your_recording"))}</div>
           ${r.keep_forever ? `<span class="tag accent">${icon("bookmark")} ${esc(t("kept_forever"))}</span>`
             : r.audio ? `<button class="btn small outline" id="keepBtn">${icon("bookmark")} ${esc(t("keep_forever"))} · ${coin()} 40</button>` : ""}</div>
-        ${r.audio ? `<audio src="/api/recordings/${r.id}/audio" controls preload="none" style="margin-top:10px"></audio>` : `<p class="muted">${esc(t("recording_deleted", { n: r.keep }))}</p>`}</div>
+        ${r.audio ? `<audio src="/api/recordings/${r.id}/audio" controls preload="none" style="margin-top:10px"></audio>` : `<p class="muted">${esc(t("recording_deleted", { n: r.keep }))}</p>`}</div>`}
     </div>`);
 
   const keepBtn = $("#keepBtn");
@@ -1129,6 +1135,47 @@ function emBanner(id, c, text) {
     <text x="60" y="${y + 3.5}" text-anchor="middle" font-size="${big ? 14 : 16}" font-weight="800" font-family="'Segoe UI', system-ui, -apple-system, Roboto, sans-serif"
       fill="#FFFFFF" stroke="${shade(c, -.8)}" stroke-width="2" paint-order="stroke">${text}</text>`;
 }
+// Recent matches: laurel hexagon emblems (user, 2026-12-01). Win = green hexagon with laurels and a double up-chevron,
+// loss = red hexagon with a down-chevron and a few cracks, draw = amber hexagon with "=".
+let resN = 0;
+const RES_EM = {
+  win: { rim: ["#2FBF8E", "#0A5C46"], face: ["#43D3A0", "#128A64"], line: "#06402F" },
+  loss: { rim: ["#F06A6A", "#7A1B1B"], face: ["#F47C7C", "#C33535"], line: "#5A1010" },
+  draw: { rim: ["#F7B955", "#7A4A08"], face: ["#FBC86A", "#C98314"], line: "#5A3604" },
+  none: { rim: ["#B9B8B1", "#5F5E5A"], face: ["#CFCEC7", "#8C8B85"], line: "#444441" },
+};
+function resultEmblem(result, size = 50) {
+  const k = RES_EM[result] ? result : "none", c = RES_EM[k], id = `rs${++resN}`;
+  const hex = (r) => [-90, -30, 30, 90, 150, 210].map((a) => { const t = a * Math.PI / 180; return `${(38 + r * Math.cos(t)).toFixed(1)},${(35 + r * Math.sin(t)).toFixed(1)}`; }).join(" ");
+  const leaves = (side) => [[0, 52, -20], [-3, 43, -5], [-4, 33, 12], [-2, 23, 30], [3, 14, 52]].map(([dx, y, rot]) => {
+    const x = side < 0 ? 9 + dx : 67 - dx, r = side < 0 ? rot : -rot;
+    return `<ellipse cx="${x}" cy="${y}" rx="3.2" ry="6.4" transform="rotate(${r} ${x} ${y})" fill="url(#${id}l)" stroke="#3B6D11" stroke-width=".6"/>`;
+  }).join("");
+  const laurel = k === "win" ? `<path d="M14 60 C3 48 3 24 15 11 M62 60 C73 48 73 24 61 11" fill="none" stroke="#639922" stroke-width="1.6" stroke-linecap="round"/>${leaves(-1)}${leaves(1)}` : "";
+  const mark = {
+    win: `<path d="M28 36 L38 26 L48 36 M28 45 L38 35 L48 45" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    loss: `<path d="M28 31 L38 41 L48 31" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+    draw: `<path d="M28 31 H48 M28 40 H48" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
+    none: `<path d="M29 35 H47" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
+  }[k];
+  // loss: hairline cracks running in from the rim, and one small chip off the top-right corner
+  const cracks = k === "loss" ? `<g fill="none" stroke="${c.line}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity=".85">
+      <path d="M44 9.5 L41 16 L45 20 L40.5 25"/><path d="M41 16 L36.5 18"/>
+      <path d="M18 47 L23.5 45 L25 50.5 L30 52"/><path d="M60 41 L54.5 43.5"/></g>
+    <path d="M58.6 21 L63 19.5 L61.5 25 Z" fill="${c.line}" opacity=".55"/>` : "";
+  return `<svg class="res-em" width="${size}" height="${Math.round(size * 72 / 76)}" viewBox="0 0 76 72" role="img" aria-label="${esc(t("res_" + (k === "none" ? "loss" : k)))}">
+    <defs><linearGradient id="${id}r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.rim[0]}"/><stop offset="1" stop-color="${c.rim[1]}"/></linearGradient>
+      <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.face[0]}"/><stop offset="1" stop-color="${c.face[1]}"/></linearGradient>
+      <linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C0DD97"/><stop offset="1" stop-color="#639922"/></linearGradient>
+      <clipPath id="${id}c"><polygon points="${hex(24)}"/></clipPath></defs>
+    ${laurel}
+    <polygon points="${hex(30)}" fill="url(#${id}r)" stroke="${c.line}" stroke-width="1.4" stroke-linejoin="round"/>
+    <polygon points="${hex(24)}" fill="url(#${id}f)" stroke="${c.line}" stroke-width="1" stroke-opacity=".5" stroke-linejoin="round"/>
+    ${cracks}
+    <g clip-path="url(#${id}c)"><path d="M10 22 L38 6 L66 22 V28 Q38 18 10 32 Z" fill="#fff" opacity=".2"/></g>
+    ${mark}</svg>`;
+}
+
 function emblem(r, size = 52, bare = false) {
   const rank = r.rank, c = RANK_COLOR[rank], lvl = RANKS.findIndex((x) => x[0] === rank);
   const id = `em${++embN}`, small = size < 30;
@@ -1219,9 +1266,10 @@ async function viewRanked() {
       <div class="card"><div class="card-title">${esc(t("recent_matches"))}</div>
         ${d.history.length ? d.history.map((h) => `
           <div class="hist" onclick="location.hash='#/match/${h.id}'">
-            <div class="score res-${h.result}" title="${esc(t("res_" + h.result))}">${{ win: "✓", loss: "✕", draw: "=" }[h.result] || "–"}</div>
+            <div class="res-mark">${resultEmblem(h.result, 50)}</div>
             <div class="meta"><div class="t">${esc(h.opp_name)}${h.kind === "friendly" ? ` <span class="tag accent">${esc(t("friendly_tag"))}</span>` : ""}</div>
               <div class="s">${h.me ?? "–"} : ${h.opp ?? "–"} · ${esc(fmtDate(h.created * 1000, true))}</div></div>
+            ${h.analysis ? `<a class="an-chip" href="#/analysis/${h.id}" onclick="event.stopPropagation()" title="${esc(t("see_analysis"))}">${icon("spark")}</a>` : ""}
             <b class="${(h.rp_delta || 0) >= 0 ? "good" : "bad"}">${h.rp_delta == null ? "" : (h.rp_delta > 0 ? "+" : "") + h.rp_delta}</b>
           </div>`).join("") : `<p class="empty">${esc(t("no_matches"))}</p>`}
       </div>
@@ -1277,7 +1325,7 @@ async function viewLeaderboard() {
           : lbScope === "friends" && !d.friends ? `<p class="empty"><a href="#/friends">${esc(t("lb_add_friends"))}</a></p>`
           : d.board.length ? d.board.map((b, i) => `
           <a class="board-row ${b.me ? "me" : ""}" href="#/u/${encodeURIComponent(b.username)}">
-            <span class="pos ${i < 3 ? "top" + (i + 1) : ""}">${i + 1}</span>${avatarHtml(b, 40)}
+            <span class="pos ${i < 3 ? "top" + (i + 1) : ""}">${i + 1}</span><span class="fr-ava">${avatarHtml(b, 40)}${statusDot(b.status)}</span>
             <span class="nm">${b.country ? flag(b.country) + " " : ""}${nameHtml(b)}</span>${emblem(b.rank, 22)}<span class="muted small">${b.rank.rp}</span></a>`).join("")
           : `<p class="empty">${esc(t("no_matches"))}</p>`}
       </div>
@@ -1611,6 +1659,7 @@ function matchResult(m) {
     <div class="card"><div class="card-title">${esc(t("question"))}</div><p>${esc(m.question || "")}</p>
       ${me.audio ? `<audio src="/api/ranked/match/${m.id}/audio" controls preload="none"></audio>` : ""}</div>
     ${me.scores || opp.scores ? `<div class="card">${bars}</div>` : ""}
+    ${me.analysis ? `<a class="btn block outline" href="#/analysis/${m.id}">${icon("spark")} ${esc(t("see_analysis"))}</a>` : ""}
     ${delta != null ? `<div class="card row between">
         <div class="row">${emblem(me.rank_after, 40)}<div><div class="lab" style="font-weight:700">${esc(rankLabel(me.rank_after))}</div>
           <div class="muted small">${me.rp_after} ${esc(t("rp"))}</div></div></div>
@@ -1657,8 +1706,8 @@ function radarChart(v) {
 function circleStat(value, label, color) {
   return `<div class="cstat" style="--c:${color}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
 }
-function statsBlock(s) {
-  if (!s.matches) return `<p class="empty">${esc(t("stats_empty"))}</p>`;
+function statsBlock(s, other) {
+  if (!s.matches) return `<p class="empty">${esc(t(other ? "stats_empty_other" : "stats_empty"))}</p>`;
   const rows = [
     ["st_wins", s.wins], ["st_losses", s.losses], ["st_draws", s.draws], ["st_longest_streak", s.longest_streak],
     ["st_current_streak", Math.max(0, s.current_streak || 0)],
@@ -1684,16 +1733,17 @@ async function viewUser(name) {
     <div class="page-head">${backBtn("#/ranked")}</div>
     <div class="stack-lg">
       <div class="player-card" style="--c:${RANK_COLOR[c.rank.rank]}">
-        ${avatarHtml(c, 92)}
+        <div class="pc-ava">${avatarHtml(c, 92)}${d.online && !d.me ? statusDot(d.activity || "online") : ""}</div>
         <div style="min-width:0;flex:1"><h2>${c.country ? `<span class="flag">${flag(c.country)}</span>` : ""}${nameHtml(c)}</h2>
           ${c.display_name ? `<div class="muted small real-name">${esc(c.display_name)}</div>` : ""}
+          ${d.online && !d.me && d.activity ? friendStatus(d.activity) : ""}
           <div class="prank">${emblem(c.rank, 20)}<span>${esc(rankLabel(c.rank))} · ${c.rank.rp} ${esc(t("rp"))}</span></div>
-          <div class="muted small">${esc(t("best_rank"))}: ${esc(rankLabel(d.best_rank))}</div>
           <div class="skills-row">${skillChips(c.skills)}</div></div>
       </div>
       ${d.me ? "" : `<div class="row" id="relBtns">${relationButtons(c.username, d.relation)}</div>`}
       <div class="seg" id="uTabs"><button data-t="stats" class="${uTab === "stats" ? "on" : ""}">${esc(t("tab_stats"))}</button>
-        <button data-t="skills" class="${uTab === "skills" ? "on" : ""}">${esc(t("tab_skills"))} · ${d.skills_earned}</button></div>
+        <button data-t="skills" class="${uTab === "skills" ? "on" : ""}">${esc(t("tab_skills"))} · ${d.skills_earned}</button>
+        <button data-t="achs" class="${uTab === "achs" ? "on" : ""}">${esc(t("tab_achievements"))}</button></div>
       <div id="utab"></div>
     </div>`);
   bindFriendButtons(app, () => viewUser(name));
@@ -1707,10 +1757,11 @@ async function viewUser(name) {
         : `<p class="empty">${esc(t("no_skills_yet"))}</p>`;
       return;
     }
+    if (uTab === "achs") { box.innerHTML = achsHtml(d.achs || []); return; }
     box.innerHTML = `<div class="card"><div class="seg small-seg" id="uSeason">
         <button data-v="current" class="${season === "current" ? "on" : ""}">${esc(t("current_season"))}</button>
         <button data-v="all" class="${season === "all" ? "on" : ""}">${esc(t("all_seasons"))}</button></div>
-      <div style="margin-top:16px">${statsBlock(stats)}</div></div>`;
+      <div style="margin-top:16px">${statsBlock(stats, !d.me)}</div></div>`;
     box.querySelectorAll("#uSeason button").forEach((b) => b.onclick = async () => {
       season = b.dataset.v;
       const r = await api(`/api/users/${encodeURIComponent(c.username)}?season=${season}`);
@@ -1750,14 +1801,20 @@ function bindFriendButtons(root, redraw) {
     if (r.ok) go(`#/challenge/${r.challenge}`); else b.disabled = false;
   });
 }
+// green = online and free, yellow = online but busy (a match, looking for one, recording, a mock test)
+function statusDot(act) {
+  if (!act) return "";
+  const busy = BUSY.includes(act);
+  return `<i class="dot-online ${busy ? "busy" : ""}" title="${esc(t("act_" + (busy ? act : "online")))}"></i>`;
+}
 function friendStatus(act) {
   const shown = ["match", "mock", "record", "queue"].includes(act) ? act : "online";
-  const busy = shown === "record" || shown === "queue";            // yellow: can't play right now
+  const busy = BUSY.includes(shown);                                // yellow: can't play right now
   return `<span class="fr-act ${busy ? "busy" : ""}">● ${esc(t("act_" + shown))}</span>`;
 }
 function friendRow(c, buttons) {
   return `<div class="friend-row">
-    <a href="#/u/${encodeURIComponent(c.username)}" class="fr-ava">${avatarHtml(c, 46)}${c.online ? `<i class="dot-online" title="${esc(t("online"))}"></i>` : ""}</a>
+    <a href="#/u/${encodeURIComponent(c.username)}" class="fr-ava">${avatarHtml(c, 46)}${c.online ? statusDot(c.activity || "online") : ""}</a>
     <a href="#/u/${encodeURIComponent(c.username)}" class="fr-main"><b>${c.country ? flag(c.country) + " " : ""}${nameHtml(c)}</b>
       <span class="prank">${emblem(c.rank, 16)}<span>${esc(rankLabel(c.rank))} · ${c.rank.rp}</span></span>
       ${c.online && c.activity ? friendStatus(c.activity) : ""}</a>
@@ -1822,7 +1879,7 @@ function notify(title, body, hash) {
 }
 async function checkDailyReward() {
   if (!S.me || !notifyOn()) return;
-  const today = new Date().toDateString();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: APP_TZ });
   if (store("sc-daily-notified") === today) return;
   const h = await api("/api/home");
   if (h.calendar && h.calendar.can_claim) {
@@ -1942,9 +1999,14 @@ async function drawTab() {
       if (res.ok) { S.me = res.user; viewProfile(); }
     });
   } else {
-    const earned = d.achs.reduce((n, a) => n + a.tier, 0);
-    box.innerHTML = `<p class="muted small" style="margin-bottom:12px">${esc(t("n_of_total", { n: earned, total: d.achs.length * 3 }))}</p>
-      <div class="awards ach">${d.achs.map((a) => `
+    box.innerHTML = achsHtml(d.achs);
+  }
+}
+
+function achsHtml(achs) {
+  const earned = achs.reduce((n, a) => n + a.tier, 0);
+  return `<p class="muted small" style="margin-bottom:12px">${esc(t("n_of_total", { n: earned, total: achs.length * 3 }))}</p>
+      <div class="awards ach">${achs.map((a) => `
         <div class="award ${a.tier ? "on r-" + a.rarity : ""}">
           <div class="hexicon ${a.tier ? "r-" + a.rarity : ""}">${a.icon}</div>
           <div class="aw-body"><div class="aw-name">${esc(t("ac_" + a.id))}</div>
@@ -1953,7 +2015,6 @@ async function drawTab() {
               <div class="muted small">${esc(t("ach_goal_" + a.id, { n: a.id === "best_rank" ? achTierLabel(a.id, a.next) : a.next.toLocaleString() }))} · ${a.id === "best_rank" ? "" : `${a.value.toLocaleString()} / ${a.next.toLocaleString()}`}</div>`
               : `<div class="muted small">${esc(t("ach_maxed"))}</div>`}
           </div></div>`).join("")}</div>`;
-  }
 }
 
 // photo + frame editor (a sheet over the page)

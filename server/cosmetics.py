@@ -5,7 +5,7 @@ result screen when its owner wins. One of each kind can be worn at a time.
 
 import time
 
-from server import db
+from server import clock, db
 
 ITEMS = {
     # name styles (colour / effect of the username)
@@ -85,8 +85,8 @@ def buy(user, item):
     if db.run("UPDATE users SET credits=credits-? WHERE id=? AND credits>=?", price, user["id"], price).rowcount != 1:
         raise CosmeticError("not_enough_credits")
     db.run("INSERT INTO user_items (user_id, item, created) VALUES (?,?,?)", user["id"], item, time.time())
-    db.run("INSERT INTO credit_buys (user_id, item, day, created, price, ref) VALUES (?,?,date('now','localtime'),?,?,?)",
-           user["id"], "cosmetic", time.time(), price, item)
+    db.run("INSERT INTO credit_buys (user_id, item, day, created, price, ref) VALUES (?,?,?,?,?,?)",
+           user["id"], "cosmetic", clock.today().isoformat(), time.time(), price, item)
     db.run(f"UPDATE users SET {KINDS[kind_of(item)]}=? WHERE id=?", item, user["id"])       # wear it right away
     return db.one("SELECT * FROM users WHERE id=?", user["id"])
 

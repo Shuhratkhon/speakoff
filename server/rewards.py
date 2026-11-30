@@ -196,10 +196,10 @@ def evaluate(uid):
     achs = []
     for aid, ic, key, tiers in ACHIEVEMENTS:
         value = m.get(key, 0)
-        tier = 0
+        tier = max([int(k.split(":")[1]) for k in have if k.split(":")[0] == aid] or [0])   # an earned tier stays
         for i, target in enumerate(tiers, 1):
             if value >= target:
-                tier = i
+                tier = max(tier, i)
                 if f"{aid}:{i}" not in have:
                     db.run("INSERT OR IGNORE INTO user_awards (user_id, kind, award, earned) VALUES (?, 'ach', ?, ?)",
                            uid, f"{aid}:{i}", now)

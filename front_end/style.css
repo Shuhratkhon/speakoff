@@ -984,3 +984,34 @@ a.linkbtn.center { display: block; text-align: center; margin-top: 4px; }
 .privacy-page .policy-lang select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text); cursor: pointer; }
 .privacy-page .policy table { display: block; overflow-x: auto; }
+
+/* Recent matches: a result tile (score + Win / Loss / Draw) instead of a tick / cross (user, 2026-12-01) */
+.hist .score { width: 56px; height: 56px; border-radius: 16px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 1px; color: var(--muted); background: var(--surface-2); position: relative; overflow: hidden; }
+.hist .score b { font-size: 20px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.hist .score small { font-size: 9.5px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.92; }
+.hist .score::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(160deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 45%); pointer-events: none; }
+.hist .score.res-win { color: #fff; background: linear-gradient(150deg, #34d399, #059669); box-shadow: 0 8px 18px -8px rgba(5,150,105,0.7); }
+.hist .score.res-loss { color: #fff; background: linear-gradient(150deg, #fb7185, #e11d48); box-shadow: 0 8px 18px -8px rgba(225,29,72,0.65); }
+.hist .score.res-draw { color: #fff; background: linear-gradient(150deg, #fcd34d, #d97706); box-shadow: 0 8px 18px -8px rgba(217,119,6,0.65); }
+.hist:hover .score { transform: translateY(-1px); transition: transform .15s ease; }
+
+/* online dot on a visited profile's picture (like the friends list) */
+.pc-ava { position: relative; flex: none; }
+.pc-ava .dot-online { position: absolute; right: 6px; bottom: 6px; width: 18px; height: 18px; }
+
+/* Recent matches: open my full analysis of that answer */
+.an-chip { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  background: var(--surface-2); color: var(--accent, #3574F0); border: 1px solid var(--border); }
+.an-chip svg { width: 17px; height: 17px; }
+.an-chip:hover { background: var(--surface); }
+
+/* busy (in a match, queue, recording, mock test): yellow dot, like the yellow status text */
+.dot-online.busy { background: #E5B84C; box-shadow: 0 0 8px #E5B84C; }
+.board-row .fr-ava .dot-online { width: 12px; height: 12px; }
+
+/* Recent matches: laurel hexagon emblem (replaces the result tile) */
+.hist .res-mark { flex: none; width: 52px; display: grid; place-items: center; }
+.res-em { display: block; filter: drop-shadow(0 3px 5px rgba(0,0,0,.18)); transition: transform .15s ease; }
+.hist:hover .res-em { transform: translateY(-1px) scale(1.04); }

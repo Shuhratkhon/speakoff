@@ -12,6 +12,7 @@ The Home bar shows days 1-14 (swipe to scroll, today centred) and a "Future rewa
 from datetime import date, datetime, timezone
 
 from server import db
+from server import clock
 
 FRAME_DAY = 14
 
@@ -33,7 +34,7 @@ def reward(n):
 
 def state(user):
     uid = user["id"]
-    today = date.today()
+    today = clock.today()
     first = db.one("SELECT MIN(day) d FROM daily_claims WHERE user_id=?", uid)["d"]
     current = (today - date.fromisoformat(first)).days + 1 if first else 1
     taken = {r["streak_day"] for r in db.all_("SELECT streak_day FROM daily_claims WHERE user_id=?", uid)}
@@ -57,7 +58,7 @@ def claim(user):
     kind, amount = st["next_kind"], st["next_amount"]
     # the day is the server's date, never the phone's; two taps at once: only the first row counts
     if not db.run("INSERT OR IGNORE INTO daily_claims (user_id, day, streak_day, amount, claimed_at) VALUES (?,?,?,?,?)",
-                  user["id"], date.today().isoformat(), st["current"], amount,
+                  user["id"], clock.today().isoformat(), st["current"], amount,
                   datetime.now(timezone.utc).isoformat(timespec="seconds")).rowcount:
         return None, state(user)
     if amount:

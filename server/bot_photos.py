@@ -1,4 +1,5 @@
-"""Download the profile pictures of the ranked bots (server/bots.py) once, into server/data/bot_photos/ (not in git).
+"""(Old set, replaced 2026-12-01 by hand-picked memes / cartoons / aesthetic / odd animals / anime / adult AI faces.)
+Download the profile pictures of the ranked bots (server/bots.py) once, into server/data/bot_photos/ (not in git).
 
 Kinds: Pokémon official artwork (PokeAPI sprites), anime characters (AniList, the most-liked characters), places of the
 learned language's culture (Wikimedia Commons) and AI-generated faces (thispersondoesnotexist.com: not real people).
