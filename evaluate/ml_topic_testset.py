@@ -1,0 +1,51 @@
+"""Off-topic test set for Spanish, German and Japanese (2026-11-26): learner-style spoken answers to bank questions.
+label "ok" = answers the question (also indirect or personal, with mistakes), "off" = talks about something else.
+Written for Speakoff to check coach/topic_ko.py on these languages; replace with real answers when there are enough."""
+
+ITEMS = {
+    "es": [
+        ("¿Cuál es tu plato favorito y por qué?", "Eh, mi plato favorito es la paella. Mi madre la cocina los domingos con pollo y verduras. Me gusta mucho porque es muy sabrosa y porque toda la familia come junta.", "ok"),
+        ("¿Qué haces para estar sano?", "Bueno, intento caminar todos los días treinta minutos. También como mucha fruta y no bebo refrescos. Y duermo ocho horas, eso es muy importante para mí.", "ok"),
+        ("¿Te gusta ir de compras?", "La verdad es que no me gusta mucho. Prefiero comprar por internet porque es más rápido. Cuando voy a las tiendas hay mucha gente y me canso.", "ok"),
+        ("Describe a tu mejor amigo o amiga.", "Mi mejor amigo se llama Ali. Lo conozco desde el colegio. Es alto y muy divertido, siempre cuenta chistes. Cuando tengo un problema él me ayuda.", "ok"),
+        ("¿Prefieres el verano o el invierno?", "Prefiero el invierno, aunque hace frío. Me gusta la nieve y beber chocolate caliente en casa. En verano hace demasiado calor en mi ciudad.", "ok"),
+        ("¿Qué deporte te gusta ver o practicar?", "Pues yo no practico mucho deporte, pero me gusta ver el fútbol en la tele con mi padre. Somos del Real Madrid y vemos todos los partidos.", "ok"),
+        ("¿Deberían los niños aprender idiomas desde pequeños?", "Sí, creo que sí. Los niños aprenden más rápido y no tienen miedo de hablar. Yo empecé a estudiar inglés muy tarde y para mí fue difícil.", "ok"),
+        ("¿Qué harías si ganaras mucho dinero?", "Primero compraría una casa para mis padres. Después viajaría por todo el mundo, sobre todo a Japón. Y daría un poco de dinero a la gente pobre.", "ok"),
+        ("¿Cuál es tu plato favorito y por qué?", "Mi ciudad es muy grande y tiene mucho tráfico. Hay un río y un parque bonito. Por la noche hay muchas luces y la gente sale a pasear por el centro.", "off"),
+        ("¿Qué haces para estar sano?", "El año pasado fui a Barcelona con mis amigos. Visitamos la Sagrada Familia y el estadio del Barça. El hotel era pequeño pero estaba cerca de la playa.", "off"),
+        ("¿Te gusta ir de compras?", "Mi profesor de matemáticas era muy estricto. Siempre nos daba muchos deberes y exámenes difíciles. Pero ahora pienso que aprendí mucho con él.", "off"),
+        ("Describe a tu mejor amigo o amiga.", "Creo que el cambio climático es un problema muy grave. Hace más calor cada año y hay menos agua. Los gobiernos tienen que hacer algo pronto.", "off"),
+        ("¿Prefieres el verano o el invierno?", "Mi móvil es muy importante para mí. Lo uso para hablar con mi familia, para escuchar música y para estudiar español con aplicaciones.", "off"),
+    ],
+    "de": [
+        ("Was ist dein Lieblingsgericht und warum?", "Äh, mein Lieblingsgericht ist Plov. Meine Mutter kocht es am Wochenende mit Reis, Fleisch und Karotten. Ich mag es, weil es mich an zu Hause erinnert.", "ok"),
+        ("Was machst du, um gesund zu bleiben?", "Also, ich gehe dreimal pro Woche ins Fitnessstudio. Ich esse viel Gemüse und trinke kein Cola mehr. Und ich versuche, früh ins Bett zu gehen.", "ok"),
+        ("Gehst du gern einkaufen?", "Nein, eigentlich nicht so gern. Ich kaufe lieber online, das ist einfacher. In den Geschäften ist es immer so voll und laut.", "ok"),
+        ("Beschreib deinen besten Freund oder deine beste Freundin.", "Mein bester Freund heißt Timur. Wir kennen uns seit der Schule. Er ist sehr lustig und hilfsbereit. Wenn ich ein Problem habe, kann ich ihn immer anrufen.", "ok"),
+        ("Magst du lieber den Sommer oder den Winter?", "Ich mag lieber den Sommer, weil es warm ist und ich schwimmen kann. Im Winter ist es mir zu kalt und dunkel, dann bin ich oft müde.", "ok"),
+        ("Welchen Sport schaust du gern oder machst du gern?", "Ich mache nicht viel Sport, aber ich schaue gern Fußball mit meinem Bruder. Wir sind Fans von Bayern München.", "ok"),
+        ("Sollten Kinder schon früh Fremdsprachen lernen?", "Ja, ich finde schon. Kinder lernen sehr schnell und haben keine Angst, Fehler zu machen. Ich habe erst mit zwanzig angefangen und es war schwer.", "ok"),
+        ("Was würdest du tun, wenn du viel Geld gewinnen würdest?", "Zuerst würde ich meinen Eltern ein Haus kaufen. Dann würde ich viel reisen, vielleicht nach Japan und Kanada. Einen Teil würde ich auch spenden.", "ok"),
+        ("Was ist dein Lieblingsgericht und warum?", "Meine Stadt ist ziemlich groß und hat viel Verkehr. Es gibt einen Fluss und einen schönen Park. Abends gehen viele Leute im Zentrum spazieren.", "off"),
+        ("Was machst du, um gesund zu bleiben?", "Letztes Jahr bin ich mit Freunden nach Berlin gefahren. Wir haben das Brandenburger Tor gesehen und viele Museen besucht. Das Hotel war klein, aber zentral.", "off"),
+        ("Gehst du gern einkaufen?", "Mein Mathelehrer war sehr streng. Er hat uns immer viele Hausaufgaben gegeben und schwierige Tests geschrieben. Aber heute denke ich, dass ich viel gelernt habe.", "off"),
+        ("Beschreib deinen besten Freund oder deine beste Freundin.", "Ich glaube, der Klimawandel ist ein großes Problem. Jedes Jahr wird es heißer und es gibt weniger Wasser. Die Regierungen müssen schnell etwas tun.", "off"),
+        ("Magst du lieber den Sommer oder den Winter?", "Mein Handy ist sehr wichtig für mich. Ich benutze es, um mit meiner Familie zu sprechen, Musik zu hören und mit Apps Deutsch zu lernen.", "off"),
+    ],
+    "ja": [
+        ("一番好きな料理は何ですか。どうしてですか。", "えーと、一番好きな料理はラーメンです。特にとんこつラーメンが好きです。安くておいしいし、寒い日に食べると体が温かくなるからです。", "ok"),
+        ("健康のために何をしていますか。", "毎朝三十分ぐらい散歩しています。それから、野菜をたくさん食べるようにしています。夜は十一時までに寝ます。", "ok"),
+        ("買い物は好きですか。", "あまり好きじゃないです。店は人が多くて疲れるので、たいていネットで買います。でも本屋に行くのは好きです。", "ok"),
+        ("親友について話してください。", "私の親友はアジズさんです。高校のときに知り合いました。とても面白くて優しい人です。困ったとき、いつも助けてくれます。", "ok"),
+        ("夏と冬、どちらが好きですか。", "冬のほうが好きです。寒いですけど、雪がきれいだし、温かい鍋を食べるのが好きです。夏は暑すぎて、外に出たくないです。", "ok"),
+        ("見るのやするのが好きなスポーツは何ですか。", "自分ではあまりスポーツをしませんが、テレビで野球を見るのが好きです。父と一緒によく試合を見ます。", "ok"),
+        ("子供は小さいときから外国語を勉強するべきですか。", "はい、そう思います。子供はすぐ覚えるし、間違えるのが怖くないからです。私は大人になってから始めたので、大変でした。", "ok"),
+        ("大金が当たったら、何をしますか。", "まず両親に家を買ってあげたいです。それから、世界中を旅行したいです。少しは困っている人に寄付したいと思います。", "ok"),
+        ("一番好きな料理は何ですか。どうしてですか。", "私の町はとても大きくて、車が多いです。川ときれいな公園があります。夜は町の中心にたくさんの人が散歩に来ます。", "off"),
+        ("健康のために何をしていますか。", "去年、友達と京都に行きました。お寺をたくさん見て、着物も着ました。ホテルは小さかったですが、駅の近くで便利でした。", "off"),
+        ("買い物は好きですか。", "高校の数学の先生はとても厳しかったです。いつも宿題がたくさんあって、テストも難しかったです。でも今は感謝しています。", "off"),
+        ("親友について話してください。", "気候変動は大きな問題だと思います。毎年暑くなって、水も少なくなっています。政府は早く何かをするべきです。", "off"),
+        ("夏と冬、どちらが好きですか。", "私のスマホはとても大切です。家族と話したり、音楽を聞いたり、アプリで日本語を勉強したりします。", "off"),
+    ],
+}

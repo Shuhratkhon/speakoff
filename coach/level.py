@@ -49,6 +49,12 @@ def _load_wordlist():
 WORD_POS, WORD_ANY = _load_wordlist()
 
 
+def round_half_down(x):
+    """Whole number, .5 goes down: 63.5 -> 63, 63.6 -> 64 (Python's round() sends .5 to the even number)."""
+    import math
+    return math.ceil(round(x, 9) - 0.5)
+
+
 def interp(x, xs, ys):
     """Straight lines between the points (xs, ys). xs may go down (e.g. fewer mistakes = higher band):
     np.interp itself needs increasing xs."""

@@ -223,6 +223,7 @@ USER_COLUMNS = {
     "name_style": "TEXT NOT NULL DEFAULT ''",      # cosmetics being worn (server/cosmetics.py)
     "entrance": "TEXT NOT NULL DEFAULT ''",
     "sticker": "TEXT NOT NULL DEFAULT ''",       # rank shields bought with credits
+    "is_bot": "INTEGER NOT NULL DEFAULT 0",         # ranked bot (server/bots.py): cannot sign in
     "has_password": "INTEGER NOT NULL DEFAULT 1",  # 0 = made with Google / Apple and no password set yet                             # ISO 3166 code (e.g. KR, UZ) for the national leaderboard                           # for "online" in the friends list
 }
 

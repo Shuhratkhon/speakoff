@@ -23,7 +23,7 @@ from flask import Flask, abort, g, jsonify, request, send_file, send_from_direct
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 
 from coach.i18n import LANGS, VOICES, ui  # noqa: E402
-from server import cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker  # noqa: E402
+from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker  # noqa: E402
 
 FRONT = ROOT / "front_end"
 SECTIONS = ["fluency", "grammar", "vocabulary", "pronunciation"]
@@ -70,8 +70,11 @@ ACTIVITY = {"home": "online", "record": "record", "mock": "mock", "result": "res
             "plans": "online", "friends": "online", "u": "online", "challenge": "online"}
 
 
-LEARN_LANGS = ("en", "ko")     # languages a player can learn now (Spanish, German, Japanese: soon)
+LEARN_LANGS = ("en", "ko", "es", "de", "ja")     # languages a player can learn (es/de/ja: 2026-11-26)
 FULL_LANGS = ("en",)            # languages with daily question, mock test and Ranked (Korean: phase 3)
+
+
+PRIVACY_FREE = {"/api/privacy/accept", "/api/auth/signout", "/api/account/delete"}
 
 
 def login_required(f):
@@ -80,6 +83,9 @@ def login_required(f):
         g.user = current_user()
         if g.user is None:
             return err("not_signed_in", 401)
+        if (request.method != "GET" and request.path not in PRIVACY_FREE and
+                not ((g.user["privacy_version"] or 0) >= PRIVACY_VERSION and g.user["voice_consent"] == 1)):
+            return err("err_privacy_needed", 403)      # no recording or game without the policy and the voice check
         if not g.user["last_seen"] or time.time() - g.user["last_seen"] > 30:      # "online" for friends
             db.run("UPDATE users SET last_seen=? WHERE id=?", time.time(), g.user["id"])
         act = ACTIVITY.get(request.headers.get("X-Act", ""))
@@ -103,7 +109,7 @@ def user_json(u):
             "plan_period": u["plan_period"], "plan_renews": u["plan_renews"], "created": u["created"][:10],
             "card": ranked.card(u), "country": u["country"], "credits": u["credits"], "shields": u["shields"], "share_answers": bool(u["share_answers"]),
             "display_name": u["display_name"], "learn_lang": u["learn_lang"], "learn_langs": plans.learn_langs(u),
-            "privacy_ok": (u["privacy_version"] or 0) >= PRIVACY_VERSION, "voice_consent": u["voice_consent"] == 1,
+            "privacy_ok": (u["privacy_version"] or 0) >= PRIVACY_VERSION and u["voice_consent"] == 1, "voice_consent": u["voice_consent"] == 1,
             "lang_cap": plans.plan_of(u)["langs"], "lang_cooling": plans.lang_cooling(u), "country_change": ranks.country_change(u),
             "has_password": bool(u["has_password"]), "google": bool(u["google_sub"]), "apple": bool(u["apple_sub"])}
 
@@ -129,7 +135,7 @@ def favicon():
     return send_from_directory(FRONT, "icon.svg", mimetype="image/svg+xml")
 
 
-PRIVACY_VERSION = 4       # bump when front_end/privacy/<lang>.html changes in an important way: everyone agrees again
+PRIVACY_VERSION = 5       # bump when front_end/privacy/<lang>.html changes in an important way: everyone agrees again
 
 
 PRIVACY_LANGS = {"en": "English", "ko": "한국어", "ja": "日本語", "zh": "中文", "ru": "Русский", "de": "Deutsch",
@@ -163,12 +169,10 @@ def privacy_page():
 @login_required
 def privacy_accept():
     body = request.get_json(silent=True) or {}
-    db.run("UPDATE users SET privacy_version=?, privacy_at=? WHERE id=?", PRIVACY_VERSION, now_iso(), g.user["id"])
-    if "voice_consent" in body:                     # asked separately on the same screen; never bundled
-        db.run("UPDATE users SET voice_consent=? WHERE id=?", int(bool(body["voice_consent"])), g.user["id"])
-        if not body["voice_consent"]:
-            from server import biometric
-            biometric.delete_user(g.user["id"])
+    if body.get("voice_consent") is not True:       # required (2026-11-27), but still its own separate box, never pre-ticked
+        return err("err_voice_required", 400)
+    db.run("UPDATE users SET privacy_version=?, privacy_at=?, voice_consent=1 WHERE id=?", PRIVACY_VERSION, now_iso(),
+           g.user["id"])
     return jsonify({"ok": True, "user": user_json(current_user())})
 
 
@@ -368,7 +372,7 @@ def auth_oauth():
 def auth_signin():
     body = request.get_json(force=True)
     u = db.one("SELECT * FROM users WHERE username=?", (body.get("username") or "").strip())
-    if u is None or not check_password_hash(u["pw_hash"], body.get("password") or ""):
+    if u is None or u["is_bot"] or not check_password_hash(u["pw_hash"], body.get("password") or ""):
         time.sleep(0.5)                                         # slows down password guessing
         return err("err_signin")
     session.clear()
@@ -420,12 +424,6 @@ def settings():
                         for k, v in cooling.items()), g.user["id"])
     if active or g.user["learn_lang"] not in want:
         db.run("UPDATE users SET learn_lang=? WHERE id=?", active or want[0], g.user["id"])
-    if "voice_consent" in body:                                 # separate consent; withdrawing deletes at once
-        on = bool(body["voice_consent"])
-        db.run("UPDATE users SET voice_consent=? WHERE id=?", int(on), g.user["id"])
-        if not on:
-            from server import biometric
-            biometric.delete_user(g.user["id"])
     if "share_answers" in body:
         db.run("UPDATE users SET share_answers=? WHERE id=?", int(bool(body["share_answers"])), g.user["id"])
     if "country" in body and re.fullmatch(r"[A-Z]{2}", str(body["country"] or "")) and body["country"] != g.user["country"]:
@@ -566,10 +564,12 @@ def mock_voice(set_id, part, i):
     s = mock.BY_ID.get(set_id)
     if s is None or part not in ("p1", "p2", "p3"):
         abort(404)
-    ko = mock.lang_of_set(s) == "ko"
+    slang = mock.lang_of_set(s)
     if part == "p2":
-        text = (s["p2"]["title"] + " 다음 내용을 말하세요. " + ", ".join(s["p2"]["points"]) + "." if ko
-                else s["p2"]["title"] + " You should say: " + ", ".join(s["p2"]["points"]) + ".")
+        from server.mock_ml import SAY_POINTS
+        say = {"en": " You should say: ", "ko": " 다음 내용을 말하세요. ", **SAY_POINTS}[slang]
+        sep = "、" if slang == "ja" else ", "
+        text = s["p2"]["title"] + say + sep.join(s["p2"]["points"]) + ("。" if slang == "ja" else ".")
     elif 0 <= i < len(s[part]):
         text = s[part][i]
     else:
@@ -580,7 +580,9 @@ def mock_voice(set_id, part, i):
         from coach import feedback
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
-            voices = {"en": ("en-GB-RyanNeural", "en-GB-SoniaNeural"), "ko": ("ko-KR-InJoonNeural", "ko-KR-SunHiNeural")}
+            voices = {"en": ("en-GB-RyanNeural", "en-GB-SoniaNeural"), "ko": ("ko-KR-InJoonNeural", "ko-KR-SunHiNeural"),
+                      "es": ("es-ES-AlvaroNeural", "es-ES-ElviraNeural"), "de": ("de-DE-ConradNeural", "de-DE-KatjaNeural"),
+                      "ja": ("ja-JP-KeitaNeural", "ja-JP-NanamiNeural")}
             male, female = voices[mock.lang_of_set(s)]
             feedback.speak(text, out, male if gender == "male" else female)
         except Exception as e:
@@ -746,15 +748,16 @@ def result_view(r, lang):
     d, chosen = json.loads(r["data"]), r["sections"].split(",")
     res = worker.summary(d, chosen)
     lv = res["level"]
-    if d.get("lang", "en") != "en":                # Korean (and later others): only the parts built so far
+    if d.get("lang", "en") != "en":                # Korean, Spanish, German, Japanese: only the parts built so far
         f = d["fluency"]
+        x = lv.get("lang_scores") or lv["ko"]
         return {**base, "learn_lang": d["lang"], "is_mock": bool(r["is_mock"]), "chosen": [s for s in chosen if s in lv["available"]] or ["fluency"],
                 "coming": lv["coming"], "overall": res["overall"], "scores": {k: (v or 0) for k, v in res["sections"].items()},
-                "level": {k: lv[k] for k in ("exam", "topik", "cefr", "too_short")},
+                "level": {k: lv.get(k) for k in ("exam", "topik", "exam_level", "cefr", "too_short")},
                 "fluency": {"sps": f["syllables_per_sec"], "pauses": f["pause_percent"], "mlr": f["mlr"],
                             "fillers": f["fillers"], "repairs": f["repairs"]},
-                "grammar": {"accuracy": lv["ko"]["accuracy"], "range": lv["ko"]["range"], "per100": lv["ko"]["per100"],
-                            "clean": round(lv["ko"]["clean"] * 100), "complex": lv["grammar_range"]["complex_percent"],
+                "grammar": {"accuracy": x["accuracy"], "range": x["range"], "per100": x["per100"],
+                            "clean": round(x["clean"] * 100), "complex": lv["grammar_range"]["complex_percent"],
                             "sentences": [{"original": s["original"], "corrected": s["corrected"],
                                            "mistakes": [{"wrong": m["wrong"], "right": m["right"],
                                                          "category": feedback.category_name(lang, m["category"])}
@@ -763,7 +766,7 @@ def result_view(r, lang):
                 "vocabulary": {"b1": lv["vocabulary"]["b1_plus"], "b2": lv["vocabulary"]["b2_plus"],
                                "variety": lv["vocabulary"]["variety"],
                                "words": (lv["vocabulary"]["advanced_words"] + lv["vocabulary"]["b1_words"])[:12]},
-                "pronunciation": _ko_pron(d.get("pronunciation")),
+                "pronunciation": _ko_pron(d.get("pronunciation") if d["lang"] == "ko" else lv.get("pronunciation")),
                 "feedback": "", "transcript": d["text"], "camera": None, "repetition": None,
                 "audio": bool(r["audio_path"]) and not r["audio_deleted"], "audio_deleted": bool(r["audio_deleted"]),
                 "keep": plans.KEEP_AUDIOS, "keep_forever": bool(r["keep_forever"]),
@@ -1074,6 +1077,9 @@ def public_profile(username):
     if u is None:
         abort(404)
     u = ranked.ensure_season(u)
+    if bots.is_bot(u):                       # a bot's past grows every day: new skills / achievement tiers
+        bots.refresh(u)
+        u = db.one("SELECT * FROM users WHERE id=?", u["id"])
     n_skills = db.one("SELECT COUNT(*) n FROM skill_grants WHERE user_id=?", u["id"])["n"]
     n_achs = db.one("SELECT COUNT(*) n FROM user_awards WHERE user_id=? AND kind='ach'", u["id"])["n"]
     season = None if request.args.get("season") == "all" else u["season"]
@@ -1158,6 +1164,12 @@ def create_app(warm_up=True):
         print("voice fingerprints moved to the biometric store:", moved)
     from server import backup
     backup.start()                           # encrypted daily backup of app.db, kept 30 days (server/backup.py)
+    from server import bots
+    made = bots.ensure()                     # the 170 ranked bots (once), kept in the current season
+    if made:
+        print("ranked bots made:", made)
+    if bots.humanize():                      # once: Plus / Pro members, cosmetics, skills from their past matches
+        print("ranked bots: members, cosmetics and histories added")
     worker.start(warm_up)
     return app
 

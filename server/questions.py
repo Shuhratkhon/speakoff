@@ -12,9 +12,9 @@ random.Random(20261125).shuffle(_ORDER)      # fixed order: topics are mixed, ev
 
 
 def bank(lang="en"):
-    if lang == "ko":
-        from server.question_bank_ko import QUESTIONS as KO
-        return KO
+    if lang in ("ko", "es", "de", "ja"):
+        import importlib
+        return importlib.import_module(f"server.question_bank_{lang}").QUESTIONS
     return QUESTIONS
 
 
