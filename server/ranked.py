@@ -191,8 +191,9 @@ def _solo_match(user):
     fresh = [gh for gh in ghosts if gh["question"] not in seen]
     gh = (fresh or ghosts or [None])[0]
     me = {"user_id": user["id"], "rp_before": user["rp"]}
-    bot = bots.pick(lang, user["rp"])
-    if bot is not None and (gh is None or random.random() < 0.5):
+    bot = bots.pick(lang, user["rp"])                  # online and free bots only (at night maybe just one)
+    far = bot is not None and abs(bot["rp"] - user["rp"]) > 400
+    if bot is not None and (gh is None or (not far and random.random() < 0.5)):
         return _create("bot", _question([user["id"]], lang), [me, {"user_id": bot["id"], "rp_before": bot["rp"],
                                                                      "status": "bot"}], lang)
     if gh is not None:
@@ -289,9 +290,10 @@ def analyse_answer(match_id, slot):
                   "b2": lv["vocabulary"]["b2_plus"], "cefr": lv["cefr"], "off_topic": bool(res.get("off_topic")),
                   "topic": res.get("topic_verdict"), "text": d.get("text", "")[:2000],
                   "profanity": "warn" if warned else None, "integrity": res.get("integrity")}
-        db.run("UPDATE match_players SET status='done', overall=?, scores=?, extras=?, audio_path=? "
+        d["profanity"] = warned
+        db.run("UPDATE match_players SET status='done', overall=?, scores=?, extras=?, audio_path=?, data=? "
                "WHERE match_id=? AND slot=?", res["overall"], json.dumps(res["sections"]), json.dumps(extras),
-               str(audio), match_id, slot)
+               str(audio), json.dumps(d, ensure_ascii=False), match_id, slot)
         audio = None                                    # kept: one of the user's last 10 recordings
         if p["user_id"]:
             worker.trim_audios(p["user_id"])
@@ -372,8 +374,9 @@ def finish(match_id):
                 else:                                    # the player did not answer: the bot just plays its level
                     p["overall"], sc = _bot_scores(human["user_id"], p["rp_before"] - human["rp_before"] if p["user_id"] else 0)
                 p["scores"], p["status"] = json.dumps(sc), "done"
-                db.run("UPDATE match_players SET status='done', overall=?, scores=? WHERE match_id=? AND slot=?",
-                       p["overall"], p["scores"], match_id, p["slot"])
+                dur, extras = bots.answer_details(p["user_id"], sc) if p["user_id"] else (None, None)
+                db.run("UPDATE match_players SET status='done', overall=?, scores=?, duration=?, extras=? "
+                       "WHERE match_id=? AND slot=?", p["overall"], p["scores"], dur, extras, match_id, p["slot"])
         a, b = ps
         ok_a, ok_b = a["status"] == "done", b["status"] == "done"
         if ok_a and ok_b:
@@ -526,6 +529,7 @@ def view(user, match_id):
                 c["new_awards"] = extras.get("new_awards", [])
                 c["audio"] = bool(p["audio_path"]) and Path(p["audio_path"]).exists()
                 c["shield"] = bool(extras.get("shield"))
+                c["analysis"] = bool(p["data"])                 # my full analysis (/api/ranked/match/<id>/analysis)
         players.append(c)
     return {"id": m["id"], "kind": "player" if has_bot_user and m["kind"] == "bot" else m["kind"], "status": m["status"], "now": now, "reveal_at": m["reveal_at"],
             "speak_at": m["speak_at"], "deadline": m["deadline"], "min_s": MIN_S, "max_s": MAX_S,
@@ -540,13 +544,14 @@ def overview(user):
     start, end = ranks.season_dates()
     history = []
     for r in db.all_("SELECT m.id, m.created, m.kind, m.question, p.result, p.overall, p.rp_delta, o.overall opp, "
+                     "p.data IS NOT NULL has_analysis, "
                      "o.user_id opp_id, o.is_ghost opp_ghost FROM match_players p JOIN matches m ON m.id=p.match_id "
                      "JOIN match_players o ON o.match_id=p.match_id AND o.slot!=p.slot "
                      "WHERE p.user_id=? AND p.is_ghost=0 AND m.status='done' ORDER BY m.created DESC LIMIT ?",
                      user["id"], HISTORY):
         opp = db.one("SELECT username FROM users WHERE id=?", r["opp_id"]) if r["opp_id"] else None
         history.append({"id": r["id"], "created": r["created"], "result": r["result"], "me": r["overall"],
-                        "opp": r["opp"], "rp_delta": r["rp_delta"], "kind": "player" if opp and r["kind"] == "bot" else r["kind"],
+                        "opp": r["opp"], "rp_delta": r["rp_delta"], "analysis": bool(r["has_analysis"]), "kind": "player" if opp and r["kind"] == "bot" else r["kind"],
                         "opp_name": opp["username"] if opp else ("Speakoff Bot" if r["kind"] == "bot" else "—")})
     return {"me": card(user), "lang": lang_of(user), "langs": plans.learn_langs(user), "ban_until": ban_until(user), "max_rank": ranks.rank_of(max(user["best_rp"], user["rp"])),
             "season": ranks.season_id(), "season_no": ranks.season_number(), "season_end": end.isoformat(),
@@ -554,11 +559,14 @@ def overview(user):
             "rules": {"read_s": READ_S, "min_s": MIN_S, "max_s": MAX_S}}
 
 
+BOARD_SIZE = {"global": 50, "national": 30}    # top players shown (user, 2026-11-30); friends: all of them
 NATIONAL_MIN = 20         # a country's board opens once it has 20 ranked players this season (user, 2026-11-26)
 
 
 def _row(u, me_id):
+    from server import friends                           # (friends imports this module)
     return {"username": u["username"], "rank": rank_for(u["id"], u["rp"]), "me": u["id"] == me_id,
+            "status": None if u["id"] == me_id else friends.shown_status(u),     # online dot: green / yellow
             "photo": f"/api/photo/{u['username']}?v={u['photo']}" if u["photo"] else None, "frame": u["frame"],
             "country": u["country"], "name_style": cosmetics.worn(u, "name_style")}
 
@@ -580,7 +588,8 @@ def leaderboard(user, scope="global", limit=50):
     # one rank per player for all languages, so both boards mix every language (user, 2026-11-25)
     src, rpc, sc = "users u", "u.rp", "u.season"
     # ranked bots (server/bots.py) are on the boards too, like players
-    where, args = (f"{sc}=? AND (u.is_bot=1 OR EXISTS (SELECT 1 FROM match_players p JOIN matches m ON m.id=p.match_id "
+    # (bots too only once they played this season: no wall of freshly reset 300s / 900s, user 2026-12-01)
+    where, args = (f"{sc}=? AND ((u.is_bot=1 AND u.bot_season_matches>0) OR EXISTS (SELECT 1 FROM match_players p JOIN matches m ON m.id=p.match_id "
                    "WHERE p.user_id=u.id AND p.is_ghost=0 AND m.kind!='friendly' AND m.season=?))"), [sid, sid]
     if scope == "national":
         if not user["country"]:

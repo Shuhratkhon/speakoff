@@ -23,7 +23,7 @@ from flask import Flask, abort, g, jsonify, request, send_file, send_from_direct
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 
 from coach.i18n import LANGS, VOICES, ui  # noqa: E402
-from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker  # noqa: E402
+from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker, clock  # noqa: E402
 
 FRONT = ROOT / "front_end"
 SECTIONS = ["fluency", "grammar", "vocabulary", "pronunciation"]
@@ -646,7 +646,7 @@ def plan_choose():
     if plan == "free":
         db.run("UPDATE users SET plan='free', plan_period=NULL, plan_renews=NULL WHERE id=?", g.user["id"])
     else:
-        renews = (date.today() + timedelta(days=365 if period == "yearly" else 30)).isoformat()
+        renews = (clock.today() + timedelta(days=365 if period == "yearly" else 30)).isoformat()
         db.run("UPDATE users SET plan=?, plan_period=?, plan_renews=? WHERE id=?", plan, period, renews, g.user["id"])
     if plan != "free":
         shop.join_bonus(db.one("SELECT * FROM users WHERE id=?", g.user["id"]))
@@ -834,6 +834,25 @@ def recording_audio(rec_id):
     return send_file(r["audio_path"], mimetype="audio/ogg")
 
 
+@app.get("/api/ranked/match/<match_id>/analysis")
+@login_required
+def ranked_analysis(match_id):
+    """The full analysis of my own ranked answer, on the same page as a recording's result (user, 2026-12-01).
+    Only the player who answered sees it; it does not count as a recording."""
+    p = db.one("SELECT p.*, m.question, m.created m_created FROM match_players p JOIN matches m ON m.id=p.match_id "
+               "WHERE p.match_id=? AND p.user_id=? AND p.is_ghost=0", match_id, g.user["id"])
+    if p is None or p["status"] != "done" or not p["data"]:
+        abort(404)
+    from datetime import datetime, timezone
+    row = {"id": match_id, "status": "done", "mode": "audio", "question": p["question"], "is_daily": 0, "trimmed": 0,
+           "created": datetime.fromtimestamp(p["m_created"], timezone.utc).isoformat(timespec="seconds"),
+           "duration": p["duration"], "data": p["data"], "sections": ",".join(ranked.SECTIONS),
+           "audio_path": p["audio_path"], "audio_deleted": 0, "keep_forever": 0, "is_mock": 0}
+    view = result_view(row, g.user["lang"])
+    view["audio"] = bool(p["audio_path"]) and Path(p["audio_path"]).exists()
+    return jsonify({**view, "ranked": True})
+
+
 @app.get("/api/ranked/match/<match_id>/audio")
 @login_required
 def ranked_audio(match_id):
@@ -921,7 +940,7 @@ def ranked_overview():
 @login_required
 def ranked_leaderboard():
     scope = request.args.get("scope") if request.args.get("scope") in ("national", "friends") else "global"
-    return jsonify(ranked.leaderboard(g.user, scope))
+    return jsonify(ranked.leaderboard(g.user, scope, ranked.BOARD_SIZE.get(scope, 50)))
 
 
 @app.post("/api/ranked/queue")
@@ -1080,14 +1099,17 @@ def public_profile(username):
     if bots.is_bot(u):                       # a bot's past grows every day: new skills / achievement tiers
         bots.refresh(u)
         u = db.one("SELECT * FROM users WHERE id=?", u["id"])
-    n_skills = db.one("SELECT COUNT(*) n FROM skill_grants WHERE user_id=?", u["id"])["n"]
+    achs = rewards.evaluate(u["id"])["achs"]          # read-only on their profile (tiers they reached)
+    n_skills = db.one("SELECT COUNT(DISTINCT skill) n FROM skill_grants WHERE user_id=?", u["id"])["n"]
     n_achs = db.one("SELECT COUNT(*) n FROM user_awards WHERE user_id=? AND kind='ach'", u["id"])["n"]
     season = None if request.args.get("season") == "all" else u["season"]
     stats = rewards.stats(u["id"], season)
     if season is None:          # All seasons: current rank next to the highest rank ever reached (like my profile)
         stats["cur_rank"] = ranked.card(u)["rank"]
         stats["max_rank"] = ranks.rank_of(max(u["best_rp"], u["rp"]))
-    return jsonify({"card": ranked.card(u), "stats": stats, "skills": rewards.owned_skills(u["id"]),
+    live = friends._card(u)                           # online dot + what they are doing, as in the friends list
+    return jsonify({"card": ranked.card(u), "stats": stats, "skills": rewards.owned_skills(u["id"]), "achs": achs,
+                    "online": live["online"], "activity": live.get("activity"),
                     "relation": friends.relation(g.user["id"], u["id"]),
                     "skills_earned": n_skills, "achs_earned": n_achs, "me": u["id"] == g.user["id"],
                     "best_rank": ranks.rank_of(u["best_rp"])})
@@ -1170,6 +1192,8 @@ def create_app(warm_up=True):
         print("ranked bots made:", made)
     if bots.humanize():                      # once: Plus / Pro members, cosmetics, skills from their past matches
         print("ranked bots: members, cosmetics and histories added")
+    bots.sync()                              # bots' RP: where they are in this season's climb
+    bots.start_sync()                        # ... and again every minute
     worker.start(warm_up)
     return app
 

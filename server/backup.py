@@ -23,6 +23,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from server import clock
 
 DATA = Path(__file__).parent / "data"
 DIR = Path(os.environ.get("SC_BACKUP_DIR", DATA / "backups"))
@@ -49,7 +50,7 @@ def make(db_path=None, day=None):
     """Write today's encrypted backup (replaces one made earlier today). Returns its path."""
     from server import db
     src = Path(db_path or db.DB_PATH)
-    day = day or date.today().isoformat()
+    day = day or clock.today().isoformat()
     DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy.db"
@@ -68,7 +69,7 @@ def make(db_path=None, day=None):
 
 def prune(today=None):
     """Delete backups older than KEEP_DAYS days."""
-    limit = (today or date.today()) - timedelta(days=KEEP_DAYS)
+    limit = (today or clock.today()) - timedelta(days=KEEP_DAYS)
     for f in DIR.glob("app-*.db.enc"):
         try:
             if date.fromisoformat(f.name[4:14]) < limit:
@@ -105,7 +106,7 @@ def loop():
     """Background thread: a backup at start (if none today) and then once a day."""
     while True:
         try:
-            if not (DIR / f"app-{date.today().isoformat()}.db.enc").exists():
+            if not (DIR / f"app-{clock.today().isoformat()}.db.enc").exists():
                 print("backup written:", make())
         except Exception as e:
             print("backup failed:", e)

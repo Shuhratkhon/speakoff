@@ -19,8 +19,20 @@ def _uid(username):
     return r["id"] if r else None
 
 
+def _bot_replies(me, other=None):
+    """Friend requests this player sent to ranked bots: accept the ones the bot has taken by now (server/bots.py)."""
+    rows = db.all_("SELECT f.created sent_at, u.* FROM friendships f JOIN users u ON u.id=f.friend_id WHERE f.user_id=? "
+                   "AND f.status='pending' AND u.is_bot=1" + (" AND u.id=?" if other else ""), *((me, other) if other else (me,)))
+    for b in rows:
+        if bots.accepts_friend(b, me, b["sent_at"]):
+            db.run("UPDATE friendships SET status='accepted' WHERE user_id=? AND friend_id=?", me, b["id"])
+            db.run("INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created) VALUES (?,?,'accepted',?)",
+                   b["id"], me, time.time())
+
+
 def relation(me, other):
     """'friend' | 'sent' | 'received' | None"""
+    _bot_replies(me, other)
     if db.one("SELECT 1 FROM friendships WHERE user_id=? AND friend_id=? AND status='accepted'", me, other):
         return "friend"
     if db.one("SELECT 1 FROM friendships WHERE user_id=? AND friend_id=? AND status='pending'", me, other):
@@ -45,7 +57,9 @@ def shown_status(u):
         return "match"
     if db.one("SELECT 1 FROM ranked_queue WHERE user_id=? AND match_id IS NULL", u["id"]):
         return "queue"
-    act = u["activity"] or "online"
+    act = bots.activity(u) if bots.is_bot(u) else (u["activity"] or "online")
+    if act in ("match", "queue"):
+        return act
     return act if act in ("mock", "record") else "online"
 
 
@@ -57,12 +71,15 @@ def _card(u):
             c["activity"] = "match"
         elif db.one("SELECT 1 FROM ranked_queue WHERE user_id=? AND match_id IS NULL", u["id"]):
             c["activity"] = "queue"
+        elif bots.is_bot(u):
+            c["activity"] = bots.activity(u)          # bots look busy now and then too (yellow / in a match)
         else:
             c["activity"] = u["activity"] or "online"
     return c
 
 
 def overview(me):
+    _bot_replies(me)
     friends = [_card(u) for u in db.all_(
         "SELECT u.* FROM friendships f JOIN users u ON u.id=f.friend_id WHERE f.user_id=? AND f.status='accepted'", me)]
     friends.sort(key=lambda c: (not c["online"], -c["rank"]["rp"]))

@@ -13,6 +13,7 @@ import random
 from datetime import date, timedelta
 
 from server import db
+from server import clock
 
 LIMITS = {"free": ("month", 1), "plus": ("week", 1), "pro": ("day", 1)}
 PART1_ANSWER = (10, 45)       # seconds per answer (min before Next, max = moves on by itself)
@@ -122,7 +123,7 @@ def lang_of_set(s):
 
 
 def _period_start(kind):
-    today = date.today()
+    today = clock.today()
     if kind == "month":
         start = today.replace(day=1)
     elif kind == "week":

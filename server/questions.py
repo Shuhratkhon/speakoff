@@ -6,6 +6,7 @@ import random
 from datetime import date
 
 from server.question_bank import QUESTIONS
+from server import clock
 
 _ORDER = QUESTIONS[:]
 random.Random(20261125).shuffle(_ORDER)      # fixed order: topics are mixed, every day is different
@@ -22,7 +23,7 @@ _ORDERS = {}
 
 
 def for_day(day=None, lang="en"):
-    day = day or date.today()
+    day = day or clock.today()
     if lang not in _ORDERS:
         order = bank(lang)[:]
         random.Random(20261125).shuffle(order)

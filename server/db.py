@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS match_players (
     overall   INTEGER,
     scores    TEXT,                             -- JSON {fluency, grammar, vocabulary, pronunciation}
     extras    TEXT,                             -- JSON {words, fillers, mistakes, b2, cefr}
+    data      TEXT,                             -- full analysis (JSON), shown only to the player who answered
     result    TEXT,                             -- 'win' | 'loss' | 'draw' | 'none'
     PRIMARY KEY (match_id, slot)
 );
@@ -224,6 +225,8 @@ USER_COLUMNS = {
     "entrance": "TEXT NOT NULL DEFAULT ''",
     "sticker": "TEXT NOT NULL DEFAULT ''",       # rank shields bought with credits
     "is_bot": "INTEGER NOT NULL DEFAULT 0",         # ranked bot (server/bots.py): cannot sign in
+    "bot_goal": "INTEGER",
+    "bot_season_matches": "INTEGER NOT NULL DEFAULT 0",   # bot: ranked matches in its history this season                          # bot: the RP it climbs to by the end of each season
     "has_password": "INTEGER NOT NULL DEFAULT 1",  # 0 = made with Google / Apple and no password set yet                             # ISO 3166 code (e.g. KR, UZ) for the national leaderboard                           # for "online" in the friends list
 }
 
@@ -255,6 +258,8 @@ def init():
     for name, kind in RECORDING_COLUMNS.items():
         if name not in have:
             c.execute(f"ALTER TABLE recordings ADD COLUMN {name} {kind}")
+    if "data" not in {r["name"] for r in c.execute("PRAGMA table_info(match_players)")}:   # full ranked analysis
+        c.execute("ALTER TABLE match_players ADD COLUMN data TEXT")
     # first version of skills / achievements (2026-11-23 morning): replaced by stacking skills and tiers
     c.execute("DELETE FROM user_awards WHERE kind='skill' OR award NOT LIKE '%:%'")
     c.commit()

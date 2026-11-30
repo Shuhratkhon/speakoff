@@ -1,6 +1,7 @@
 """Plans, limits and what each plan unlocks (decided 2026-11-22; ranked matches a day: 3 / 10 / 20 on 2026-11-23)."""
 
 from datetime import date, timedelta
+from server import clock
 
 PLANS = {
     "free": {"per_day": 1, "max_s": 70, "ranked": 5, "price_m": 0, "credits_month": 0, "langs": 2},
@@ -40,7 +41,7 @@ def lang_cooling(user):
     for item in filter(None, (user["lang_removed"] or "").split(",")):
         lang, day = item.split(":")
         free = date.fromisoformat(day) + timedelta(days=LANG_COOLDOWN)
-        if free > date.today():
+        if free > clock.today():
             out[lang] = free.isoformat()
     return out
 
@@ -59,7 +60,7 @@ def set_langs(user, new):
     if cap:
         for lang in old:
             if lang not in new:
-                cooling[lang] = (date.today() + timedelta(days=LANG_COOLDOWN)).isoformat()
+                cooling[lang] = (clock.today() + timedelta(days=LANG_COOLDOWN)).isoformat()
         brand_new = [x for x in new if x not in old]
         if brand_new and len(new) + len(cooling) > cap:
             return "lang_cooldown", {"date": min(cooling.values())}, None
@@ -67,7 +68,7 @@ def set_langs(user, new):
 
 
 def today():
-    return date.today().isoformat()
+    return clock.today().isoformat()
 
 
 def usage(user, db):

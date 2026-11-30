@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from server import db, plans
+from server import clock
 
 ITEMS = {
     "ranked": {"price": 30, "per_day": 1},
@@ -55,7 +56,7 @@ def expire(user):
 def member_credits(user):
     """Yearly Plus / Pro: bonus credits every calendar month (Plus 300, Pro 800). Monthly plans get them once,
     when joining (see join_bonus)."""
-    month = datetime.now().strftime("%Y-%m")
+    month = clock.now().strftime("%Y-%m")
     n = plans.plan_of(user)["credits_month"]
     if n and user["plan_period"] == "yearly" and user["plan_credit_month"] != month:
         db.run("UPDATE users SET credits=credits+?, plan_credit_month=? WHERE id=? AND (plan_credit_month IS NULL OR plan_credit_month!=?)",
