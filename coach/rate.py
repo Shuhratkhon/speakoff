@@ -35,6 +35,9 @@ def analyse(path, fresh=False, video=None, cache=True, max_seconds=None, lang="e
     if lang == "ko":
         from coach import korean
         return korean.analyse(path, video=video, max_seconds=max_seconds)
+    if lang in ("es", "de", "ja"):
+        from coach import foreign
+        return foreign.analyse(path, lang, video=video, max_seconds=max_seconds)
     p = Path(path)
     cache_file = CACHE / (p.stem + ".json")
     if cache and cache_file.exists() and not fresh and             json.loads(cache_file.read_text(encoding="utf-8"))["mtime"] == p.stat().st_mtime:
@@ -84,6 +87,9 @@ def report(path, d, chosen=None):
     if d.get("lang") == "ko":
         from coach import korean
         return korean.report(d, chosen)
+    if d.get("lang") in ("es", "de", "ja"):
+        from coach import foreign
+        return foreign.report(d, chosen)
     from coach import delivery, grammar, level
     chosen = chosen or level.SECTIONS
     acc, per100, clean = grammar.grammar_score(d["grammar_results"], d["n_words"])
@@ -96,7 +102,7 @@ def report(path, d, chosen=None):
            "pronunciation": p["score"]}
     score_cap, _ = level.repetition_cap(lv["originality"])
     sec = {k: (min(val, round(score_cap)) if k in chosen else 0) for k, val in sec.items()}
-    overall = round(sum(sec.values()) / len(sec))
+    overall = level.round_half_down(sum(sec.values()) / len(sec))
     cam = dv["stats"] if dv else None
 
     def head(name):

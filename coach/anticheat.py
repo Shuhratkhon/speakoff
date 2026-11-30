@@ -20,9 +20,13 @@ import math
 import statistics
 import threading
 
-AI_PPL = {"en": 12.0, "ko": 13.0}            # ko (2026-11-26, evaluate/ko_cheat_eval.py): AI answers 5-10, real speech 16-57
+AI_PPL = {"en": 12.0, "ko": 13.0, "es": 11.0, "de": 15.0, "ja": 14.0}            # ko (2026-11-26, evaluate/ko_cheat_eval.py): AI answers 5-10, real speech 16-57
+# es/de/ja (2026-11-29, evaluate/foreign_cheat_eval.py, 5 AI answers each vs the tuning samples):
+#   es AI 6.3-12.3, real 10.3 then 14+ (40) | de AI 10.3-15.8, real 15.3 then 21+ (31) | ja AI 7.9-11.0, real 17.3+ (34)
 SMOOTH_FILLERS_PM = 0.5
-SMOOTH_SPS = {"en": 4.2, "ko": 4.8}           # ko: learners <= 4.1 syll/s; natives reading a script 5.0-6.3
+SMOOTH_SPS = {"en": 4.2, "ko": 4.8, "es": 4.5, "de": 4.6, "ja": 6.5}           # ko: learners <= 4.1 syll/s; natives reading a script 5.0-6.3
+# es learners <= 3.6 syll/s (natives up to 5.6); de: no real speaker had < 0.5 fillers a minute; ja learners with
+# almost no fillers 5.2 morae/s (natives reading ~7)
 VOICE_MIN, MIN_PRINTS, MAX_PRINTS = 0.88, 3, 10
 JUMP, MIN_HISTORY = 25, 5
 SV_MODEL = "microsoft/wavlm-base-plus-sv"
@@ -87,7 +91,7 @@ def check(d, audio_path, overall, earlier_prints=(), earlier_scores=(), use_voic
     fl, dur = d.get("fluency") or {}, max(d.get("duration") or 0, 1)
     out = {}
     lang = d.get("lang", "en")
-    calibrated = lang in AI_PPL                    # text and smoothness limits exist for English and Korean
+    calibrated = lang in AI_PPL                    # text and smoothness limits for all five languages
     ppl = perplexity(d.get("text", "")) if calibrated else None
     out["ppl"] = round(ppl, 1) if ppl else None
     out["ai_text"] = bool(ppl and ppl < AI_PPL[lang])

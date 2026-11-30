@@ -111,7 +111,9 @@ from server.mock_sets_more import MORE   # noqa: E402  (48 more sets: 60 in tota
 SETS += [s for s in MORE if s["id"] not in {x["id"] for x in SETS}]
 from server.mock_ko import SETS as SETS_KO   # noqa: E402  (100 Korean TOPIK-style sets)
 
-BY_LANG = {"en": SETS, "ko": SETS_KO}
+from server.mock_ml import SETS as SETS_ML   # noqa: E402  (100 sets each: Spanish, German, Japanese)
+
+BY_LANG = {"en": SETS, "ko": SETS_KO, **SETS_ML}
 BY_ID = {s["id"]: s for sets in BY_LANG.values() for s in sets}
 
 

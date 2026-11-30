@@ -115,7 +115,11 @@ FRAMES = [("none", None)] + [(r, ("rank", r)) for r in RANKS] + [
 # ------------------------------------------------------------------ data
 
 def match_rows(uid, season=None):
-    """The user's finished ranked matches, oldest first (their answers used as replays are not counted)."""
+    """The user's finished ranked matches, oldest first (their answers used as replays are not counted).
+    A ranked bot: its made-up past (server/bots.py history) and then its real matches."""
+    from server import bots
+    u = db.one("SELECT * FROM users WHERE id=?", uid)
+    past = bots.history(u, season) if bots.is_bot(u) else []
     rows = db.all_(
         "SELECT m.created, m.kind, m.season, m.day, p.result, p.overall, p.scores, p.extras, p.duration, p.rp_before, "
         "p.rp_delta, o.rp_before opp_rp, o.overall opp_overall FROM match_players p JOIN matches m ON m.id=p.match_id "
@@ -128,7 +132,7 @@ def match_rows(uid, season=None):
         d["scores"] = json.loads(r["scores"] or "{}")
         d["extras"] = json.loads(r["extras"] or "{}")
         out.append(d)
-    return out
+    return past + out
 
 
 def skill_counts(uid):

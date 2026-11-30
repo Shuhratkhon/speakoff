@@ -19,18 +19,25 @@ SAMPLE_RATE = 16000    # decode_audio gives 16000 samples per second
 MIN_PAUSE = 0.5        # silences shorter than this are normal breathing, not pauses
 LONG_PAUSE = 2.0       # pauses this long are flagged on their own
 FILLERS = {"um", "umm", "uh", "uhh", "er", "erm", "ah", "hmm", "mm",
-           "음", "음음", "어", "어어", "으", "으음", "아", "에", "엄", "흠"}          # Korean fillers (2026-11-26)
+           "음", "음음", "어", "어어", "으", "으음", "아", "에", "엄", "흠",          # Korean fillers (2026-11-26)
+           "eh", "ehh", "em", "emm", "mmm", "ehm",                                  # Spanish (2026-11-26)
+           "äh", "ähm", "öh", "öhm", "hm", "äähm",                                  # German
+           "えー", "ええと", "えーと", "えっと", "あのー", "うーん", "んー", "えーっと"}    # Japanese
 # words that usually START a new clause, so a pause before them sounds natural
 CLAUSE_STARTERS = {"and", "but", "so", "because", "then", "or", "i", "we", "it",
                    "this", "that", "now", "also", "after", "when", "if",
-                   "그리고", "그런데", "근데", "그래서", "하지만", "그러니까", "그러면", "그럼", "그래도", "왜냐하면", "그리고요", "또"}
+                   "그리고", "그런데", "근데", "그래서", "하지만", "그러니까", "그러면", "그럼", "그래도", "왜냐하면", "그리고요", "또",
+                   "y", "pero", "porque", "entonces", "cuando", "si", "que", "también", "después", "yo", "pues", "bueno",
+                   "und", "aber", "weil", "dann", "also", "wenn", "dass", "ich", "es", "das", "auch", "oder", "denn",
+                   "でも", "それで", "だから", "そして", "それから", "あと", "じゃあ", "私", "僕"}
+LANG = "en"            # the language being analysed; set by coach/korean.py / coach/foreign.py before fluency_stats
 
 
 # ---------------------------------------------------------------- helpers
 
 def clean(word):
     """Lowercase and remove punctuation: 'Coach.' -> 'coach'."""
-    return re.sub(r"[^a-z0-9'\uac00-\ud7a3]", "", word.lower())        # keeps Hangul syllables
+    return re.sub(r"[^\w']|_", "", word.lower())        # keeps the letters of every script (Hangul, kana, accents)
 
 
 def count_syllables(word):
@@ -41,8 +48,13 @@ def count_syllables(word):
     hangul = len(re.findall(r"[\uac00-\ud7a3]", word))
     if hangul:                              # Korean: every Hangul block is one syllable
         return hangul
+    if LANG == "ja":                        # Japanese: morae (coach/foreign.py reads the kana)
+        from coach.foreign import morae
+        return morae(word)
     if word.isdigit():                      # "100" is said "one hundred"
         return 3
+    if LANG in ("es", "de"):                # every vowel group is one syllable; no silent e
+        return max(len(re.findall(r"[aeiouyáéíóúüäö]+", word)), 1)
     groups = re.findall(r"[aeiouy]+", word)
     count = len(groups)
     if word.endswith("e") and not word.endswith(("le", "ee")) and count > 1:
@@ -95,7 +107,7 @@ def label_pauses(words, pauses):
         before = [w for w in words if w["end"] <= p["end"]]
         p["before"] = before[-1]["word"] if before else ""
         p["after"] = after[0]["word"] if after else ""
-        sentence_end = p["before"].endswith((".", "?", "!", ","))
+        sentence_end = p["before"].endswith((".", "?", "!", ",", "。", "、", "？", "！"))
         new_clause = clean(p["after"]) in CLAUSE_STARTERS
         p["mid_phrase"] = not (sentence_end or new_clause)
     return pauses
@@ -237,8 +249,9 @@ def scale(value, bad, good):
 
 # Korean: syllables are short (native ~5-7 a second) and a "word" (eojeol) carries endings, so runs have fewer
 # words. PROVISIONAL until tuned on real Korean learner recordings.
-SPEED = {"en": (2.0, 3.5), "ko": (2.5, 5.0)}
-RUNS = {"en": (3, 10), "ko": (2, 7)}
+# es/de/ja: per syllable / mora, tuned 2026-11-29 (evaluate/tune.py): bad ~ the beginner line, good ~ natives.
+SPEED = {"en": (2.0, 3.5), "ko": (2.5, 5.0), "es": (1.8, 4.5), "de": (1.6, 4.4), "ja": (5.0, 7.3)}
+RUNS = {"en": (3, 10), "ko": (2, 7), "es": (2, 16), "de": (3, 9), "ja": (12, 80)}
 
 
 def fluency_score(s, lang="en"):

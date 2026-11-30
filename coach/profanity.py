@@ -25,6 +25,24 @@ WORDS = {
 _word = re.compile(r"[a-z]+(?:'[a-z]+)?")
 
 
+# Spanish, German, Korean (2026-11-26): swearing, sexual words and slurs a speaking answer never needs
+WORDS |= {
+    "mierda", "joder", "jodido", "jodida", "coño", "puta", "putas", "puto", "putos", "cabrón", "cabrona", "gilipollas",
+    "pendejo", "pendeja", "chingar", "chingada", "verga", "polla", "follar", "culero", "maricón", "marica", "zorra",
+    "hijoputa", "porno", "pajero",
+    "scheiße", "scheisse", "scheiß", "arschloch", "fick", "ficken", "gefickt", "fotze", "hure", "huren", "wichser",
+    "schlampe", "missgeburt", "spast", "schwuchtel", "neger", "kanake", "hurensohn", "verpiss",
+    "씨발", "시발", "씨팔", "개새끼", "병신", "좆", "존나", "지랄", "미친놈", "미친년", "닥쳐",
+}
+# Japanese has no spaces between words: these are looked for inside the text
+JA_WORDS = ("くそったれ", "ちくしょう", "ぶっ殺", "死ね", "きちがい", "キチガイ", "まんこ", "ちんこ", "セックス", "クソ野郎")
+_any_word = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
+
+
 def find(text):
-    """The bad words in a transcript (lowercase, in order, repeats kept)."""
-    return [w for w in _word.findall((text or "").lower()) if w in WORDS]
+    """The bad words in a transcript (lowercase, in order, repeats kept). Every language: words of any script, and
+    the Japanese words inside the text."""
+    low = (text or "").lower()
+    found = [w for w in _any_word.findall(low) if w in WORDS]
+    found += [w for w in JA_WORDS if w in (text or "")]
+    return found

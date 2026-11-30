@@ -82,3 +82,9 @@ Korean off-topic check: [intfloat/multilingual-e5-small](https://huggingface.co/
 Korean pronunciation is calibrated with 6 native speakers from the Zeroth-Korean corpus test set
 ([OpenSLR 40](https://www.openslr.org/40/), Lucas Jo and Wonkyum Lee, CC BY 4.0), joined into one-minute files
 (samples/native_*.ogg, not in git).
+
+Spanish, German, Japanese: grammar corrections by the same Qwen3-1.7B; words and grammar by spaCy
+[es_core_news_sm / de_core_news_sm](https://spacy.io/models) (MIT) and, for Japanese,
+[fugashi](https://github.com/polm/fugashi) (MIT) with [UniDic-lite](https://github.com/polm/unidic-lite) (BSD);
+word levels from [wordfreq](https://github.com/rspeer/wordfreq) (code Apache-2.0, data CC BY-SA 4.0, by Robyn Speer);
+off-topic check with multilingual-e5-small; pronunciation with the same phoneme model as English.

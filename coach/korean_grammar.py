@@ -47,7 +47,27 @@ def free_memory_gb():
         return None
 
 
-FP32_NEEDS_GB = 9.0         # float32 weights (~7 GB) + working memory
+FP32_NEEDS_GB = float(os.environ.get("SC_FP32_MIN_GB", 9.0))   # float32 weights (~7 GB) + working memory; a batch
+                                                                 # job that loads nothing else can use ~7.5
+
+
+def _int8_model():
+    """The model with dynamic 8-bit linear layers (torch.ao.quantization): loaded in bfloat16 (half size), then each
+    decoder layer is turned to float32 and quantized on its own. Embeddings / output head stay float32."""
+    import torch
+    from transformers import AutoModelForCausalLM
+    m = AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.bfloat16).eval()
+    for layer in m.model.layers:
+        layer.float()
+        torch.ao.quantization.quantize_dynamic(          # per output channel: per-tensor 8-bit broke German/Spanish
+            layer, {torch.nn.Linear: torch.ao.quantization.per_channel_dynamic_qconfig}, inplace=True)
+    m.model.embed_tokens.float()
+    m.model.norm.float()
+    if hasattr(m.model, "rotary_emb"):
+        m.model.rotary_emb.float()
+    m.lm_head.float()
+    m.config.torch_dtype = torch.float32
+    return m
 
 
 def _load():
@@ -56,6 +76,9 @@ def _load():
             import torch
             from transformers import AutoModelForCausalLM, AutoTokenizer
             _m["tok"] = AutoTokenizer.from_pretrained(MODEL)
+            if os.environ.get("SC_GRAMMAR_INT8") == "1":    # ~3 GB and fast on CPU: 8-bit linear layers, built
+                _m["model"] = _int8_model()                  # layer by layer so memory never peaks at float32 size
+                return _m
             free = free_memory_gb()
             try:      # float32: ~2 s a sentence on CPU but ~7 GB of memory; on a small machine go straight to bf16
                 if free is not None and free < FP32_NEEDS_GB:
@@ -75,11 +98,12 @@ def unload():
     gc.collect()
 
 
-def correct(sentence):
+def correct(sentence, system=None, shots=None):
+    """The model's corrected sentence. coach/foreign_grammar.py passes its own prompt for Spanish, German, Japanese."""
     import torch
     m = _load()
-    msgs = [{"role": "system", "content": SYSTEM}]
-    for a, b in SHOTS:
+    msgs = [{"role": "system", "content": system or SYSTEM}]
+    for a, b in (shots or SHOTS):
         msgs += [{"role": "user", "content": a}, {"role": "assistant", "content": b}]
     msgs.append({"role": "user", "content": sentence})
     kw = {"enable_thinking": False} if "Qwen3" in MODEL else {}
@@ -88,6 +112,20 @@ def correct(sentence):
         out = m["model"].generate(**x, max_new_tokens=80, do_sample=False)
     got = m["tok"].decode(out[0, x.input_ids.shape[1]:], skip_special_tokens=True).strip().split("\n")[0].strip()
     return got or sentence
+
+
+def logprob(text):
+    """Total log-probability of a sentence under the same model (higher = more natural); used as a language-model
+    check for languages without Kiwi (coach/foreign_grammar.py)."""
+    import torch
+    m = _load()
+    ids = m["tok"](text, return_tensors="pt").input_ids
+    bos = torch.tensor([[m["tok"].convert_tokens_to_ids("<|endoftext|>")]])
+    ids = torch.cat([bos, ids], dim=1)
+    with torch.no_grad():
+        logits = m["model"](ids).logits[0, :-1].float()
+    lp = torch.log_softmax(logits, -1).gather(1, ids[0, 1:, None])[:, 0]
+    return float(lp.sum())
 
 
 def _norm(s):
@@ -144,10 +182,17 @@ def trusted(said, fixed):
         """Spoken style is not grammar: the sentence ending (없고요 / 없어요 / 없습니다), 랑 / 과, 제가 / 저는."""
         out = [("J", "J") if t.startswith("J") and f in SAME_J else ("JT", "JT") if t.startswith("J") and f in TOPIC_SUBJ
                else ("NP", "NP") if t == "NP" and f in ("저", "제", "나", "내") else (f, t) for f, t in ms]
+        for i in range(len(out) - 2):          # -긴 하다 / -기는 하다 ("it is hard, though"): a nuance, not grammar
+            if out[i] == ("기", "ETN") and out[i + 1][1] in ("JX", "JT") and out[i + 2] == ("하", "VX"):
+                out[i:i + 3] = [("KIN", "KIN")] * 3
+        out = [x for x in out if x != ("KIN", "KIN")]
         while out and out[-1][1] in ("EF", "EC", "JX"):    # the final ending (+ 요); tense (EP) stays
             out.pop()
         return out + [("END", "END")]
     if content(a) != content(b):                       # the model changed the words, not the grammar
+        return False
+    same_j = lambda ms: [("J", "J") if t.startswith("J") and f in SAME_J else (f, t) for f, t in ms]   # noqa: E731
+    if same_j(a) == same_j(b):                         # 이랑 / 하고 / 과: all correct, never a mistake
         return False
     gain = kiwi().analyze(fixed)[0][1] - kiwi().analyze(said)[0][1]
     if style(a) == style(b) and a != b and gain < STYLE_GAIN:   # only a style swap, and what was said is fine too
@@ -156,9 +201,9 @@ def trusted(said, fixed):
         return False
     if a == b:                                          # same words, only the form changed (어렵어요 -> 어려워요)
         return gain >= STYLE_GAIN
-    added, removed = Counter(b) - Counter(a), Counter(a) - Counter(b)
+    added, removed = Counter(style(b)) - Counter(style(a)), Counter(style(a)) - Counter(style(b))
     if added and not removed and all(t.startswith("J") for _, t in added):    # a dropped particle put back: fine in speech
-        return False
+        return False                                    # (also with a style swap: 제가 헬스장 -> 저는 헬스장에)
     return gain >= MIN_GAIN
 
 

@@ -123,9 +123,9 @@ def check_topic(d, question, uid=None):
             from coach import topic
             if uid and topic.repeated(d.get("text", ""), earlier_answers(uid, question)):
                 d["topic"] = {"verdict": "repeated", "off": True}
-            elif d["lang"] == "ko":                 # Korean off-topic check (coach/topic_ko.py, phase 4)
+            elif d["lang"] in ("ko", "es", "de", "ja"):    # multilingual off-topic check (coach/topic_ko.py)
                 from coach import topic_ko
-                d["topic"] = topic_ko.check(question, d.get("text", ""))
+                d["topic"] = topic_ko.check(question, d.get("text", ""), d["lang"])
         except Exception:
             traceback.print_exc()
         return

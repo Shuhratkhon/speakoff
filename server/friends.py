@@ -8,7 +8,7 @@ the same). A challenge waits 2 minutes for the friend to accept.
 import time
 import uuid
 
-from server import db, ranked
+from server import bots, db, ranked
 
 ONLINE_S = 120             # seen in the last 2 minutes = online
 CHALLENGE_TTL = 120        # a challenge waits 2 minutes
@@ -30,9 +30,16 @@ def relation(me, other):
     return None
 
 
+def is_online(u):
+    """Seen in the last 2 minutes; a ranked bot: inside its online hours (server/bots.py)."""
+    if bots.is_bot(u):
+        return bots.online(u)
+    return bool(u["last_seen"] and time.time() - u["last_seen"] < ONLINE_S)
+
+
 def shown_status(u):
     """What friends see: None (offline), "online", "match", "mock", "record" or "queue"."""
-    if not (u["last_seen"] and time.time() - u["last_seen"] < ONLINE_S):
+    if not is_online(u):
         return None
     if ranked.active_match(u["id"]):
         return "match"
@@ -44,7 +51,7 @@ def shown_status(u):
 
 def _card(u):
     c = ranked.card(ranked.ensure_season(u))
-    c["online"] = bool(u["last_seen"] and time.time() - u["last_seen"] < ONLINE_S)
+    c["online"] = is_online(u)
     if c["online"]:
         if ranked.active_match(u["id"]):
             c["activity"] = "match"
@@ -144,12 +151,36 @@ def challenge_state(me, cid):
     if c is None:
         return None
     status = c["status"]
+    to = db.one("SELECT * FROM users WHERE id=?", c["to_id"])
+    if status == "pending" and bots.is_bot(to):
+        status = _bot_answer(c, to) or status
     if status == "pending" and time.time() > c["created"] + CHALLENGE_TTL:
         status = "expired"
         db.run("UPDATE challenges SET status='expired' WHERE id=?", cid)
-    to = db.one("SELECT * FROM users WHERE id=?", c["to_id"])
+    c = db.one("SELECT * FROM challenges WHERE id=?", cid)
     return {"id": cid, "status": status, "match": c["match_id"], "to": _card(to),
             "expires_in": max(0, round(c["created"] + CHALLENGE_TTL - time.time()))}
+
+
+def _bot_answer(c, bot):
+    """A ranked bot answers a friendly challenge a few seconds after it was sent: it accepts 7 times out of 10.
+    Accepted: a friendly match where the bot plays like in ranked (its score is made when the match is decided)."""
+    wait, accept = bots.answers_challenge(c["id"])
+    if time.time() < c["created"] + wait:
+        return None
+    if not accept:
+        db.run("UPDATE challenges SET status='declined' WHERE id=? AND status='pending'", c["id"])
+        return "declined"
+    with ranked.LOCK:
+        if db.one("SELECT status FROM challenges WHERE id=?", c["id"])["status"] != "pending":
+            return None
+        a = db.one("SELECT * FROM users WHERE id=?", c["from_id"])
+        lang = ranked.lang_of(a)
+        mid = ranked._create("friendly", ranked._question([a["id"]], lang), [
+            {"user_id": a["id"], "rp_before": ranked.rated(a)["rp"]},
+            {"user_id": bot["id"], "rp_before": ranked.rating(bot["id"], lang)["rp"], "status": "bot"}], lang)
+        db.run("UPDATE challenges SET status='accepted', match_id=? WHERE id=?", mid, c["id"])
+    return "accepted"
 
 
 def answer_challenge(me_user, cid, accept):

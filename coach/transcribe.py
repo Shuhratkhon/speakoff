@@ -9,7 +9,8 @@ model = WhisperModel("small.en", device=DEVICE, compute_type="float16" if DEVICE
 
 FILLER_PROMPT = "Um, uh, hmm, I mean, like, you know."
 # other learning languages (2026-11-26): the multilingual "small" model, with a filler prompt in that language
-PROMPTS = {"ko": "음, 어, 그러니까, 저기요."}
+PROMPTS = {"ko": "음, 어, 그러니까, 저기요.", "es": "Eh, este, pues, o sea, bueno.", "de": "Äh, ähm, also, naja.",
+           "ja": "えーと、あのー、まあ、なんか。"}
 _multi = None
 
 

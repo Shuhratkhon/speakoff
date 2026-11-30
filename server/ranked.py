@@ -18,7 +18,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from server import cosmetics, db, plans, questions, ranks, rewards
+from server import bots, cosmetics, db, plans, questions, ranks, rewards
 
 COUNTDOWN = 4            # "opponent found" -> question shown
 READ_S = 5               # question shown -> recording starts
@@ -55,7 +55,10 @@ def rated(user):
 def ensure_season(user):
     """New season: Copper stays; Bronze-Gold -> Bronze I; Platinum-Master -> Gold I (ranks.season_start_rp)."""
     sid = ranks.season_id()
-    if user["season"] != sid:
+    if user["season"] != sid and bots.is_bot(user):        # bots keep their rank (server/bots.py)
+        db.run("UPDATE users SET season=? WHERE id=?", sid, user["id"])
+        user = db.one("SELECT * FROM users WHERE id=?", user["id"])
+    elif user["season"] != sid:
         db.run("UPDATE users SET rp=?, season=? WHERE id=?", ranks.season_start_rp(user["rp"]) if user["season"] else 0, sid, user["id"])
         user = db.one("SELECT * FROM users WHERE id=?", user["id"])
     return dict(user)
@@ -177,15 +180,21 @@ def _question(uids, lang="en"):
 
 
 def _solo_match(user):
-    """No player near: a replay of a real answer near this rank, else the bot."""
+    """No player near: a replay of a real answer near this rank or a ranked bot of this language (server/bots.py),
+    half and half; the Speakoff Bot only if neither exists."""
     seen = _recent_questions(user["id"])
     lang = lang_of(user)
     ghosts = db.all_("SELECT p.*, m.question FROM match_players p JOIN matches m ON m.id=p.match_id "
                      "WHERE p.status='done' AND p.is_ghost=0 AND p.user_id IS NOT NULL AND p.user_id!=? AND m.lang=? "
-                     "AND abs(p.rp_before-?)<=400 ORDER BY random() LIMIT 30", user["id"], lang, user["rp"])
+                     "AND abs(p.rp_before-?)<=400 AND p.user_id NOT IN (SELECT id FROM users WHERE is_bot=1) "
+                     "ORDER BY random() LIMIT 30", user["id"], lang, user["rp"])
     fresh = [gh for gh in ghosts if gh["question"] not in seen]
     gh = (fresh or ghosts or [None])[0]
     me = {"user_id": user["id"], "rp_before": user["rp"]}
+    bot = bots.pick(lang, user["rp"])
+    if bot is not None and (gh is None or random.random() < 0.5):
+        return _create("bot", _question([user["id"]], lang), [me, {"user_id": bot["id"], "rp_before": bot["rp"],
+                                                                     "status": "bot"}], lang)
     if gh is not None:
         owner = rating(gh["user_id"], lang)
         return _create("ghost", gh["question"], [me, {
@@ -304,18 +313,37 @@ def analyse_answer(match_id, slot):
 
 # ------------------------------------------------------------------ result
 
-def _bot_scores(uid):
-    """The bot plays near the player's own recent level, so it is a fair, beatable opponent."""
+def _bot_scores(uid, rp_gap=0):
+    """The bot plays near the player's own recent level, so it is a fair, beatable opponent (a ranked bot a bit
+    stronger or weaker by its RP: rp_gap = bot RP - player RP)."""
     recent = [r["overall"] for r in db.all_("SELECT overall FROM match_players WHERE user_id=? AND is_ghost=0 "
                                             "AND overall IS NOT NULL ORDER BY rowid DESC LIMIT 10", uid)]
     if not recent:
         recent = [r["overall"] for r in db.all_("SELECT overall FROM recordings WHERE user_id=? AND status='done' "
                                                 "ORDER BY created DESC LIMIT 5", uid)]
-    base = sum(recent) / len(recent) if recent else 65
+    base = (sum(recent) / len(recent) if recent else 65) + max(-5, min(5, rp_gap / 60))
     overall = max(30, min(92, round(random.gauss(base, 6))))
     scores = {s: max(20, min(98, round(random.gauss(overall, 5)))) for s in SECTIONS}
     overall = max(30, min(92, round(sum(scores.values()) / 4)))
     return overall, scores
+
+
+BOT_STRONG_WR = 70            # season win rate (%) above which bots mostly beat the player (user, 2026-11-30)
+BOT_MARGINS = (3, 4, 7, 8)    # points a bot wins or loses by
+
+
+def _bot_vs(uid, overall):
+    """A bot's score against a player who answered: it wins 70% of the time if the player's win rate this season is
+    above 70%, otherwise it wins 30% of the time; it wins or loses by 3-4 or 7-8 points."""
+    wr = rewards.stats(uid, ranks.season_id())["win_rate"]          # before this match (it has no result yet)
+    bot_wins = random.random() < (0.7 if wr > BOT_STRONG_WR else 0.3)
+    margin = random.choice(BOT_MARGINS)
+    target = max(0, min(100, overall + margin if bot_wins else overall - margin))
+    scores = {s: max(0, min(100, round(random.gauss(target, 4)))) for s in SECTIONS}
+    for s in random.sample(SECTIONS, len(SECTIONS)):                 # make the four average to the target exactly
+        diff = target * 4 - sum(scores.values())
+        scores[s] = max(0, min(100, scores[s] + diff))
+    return target, scores
 
 
 def finish(match_id):
@@ -335,10 +363,14 @@ def finish(match_id):
                        match_id, p["slot"])
         if any(p["status"] in ("waiting", "uploaded", "running") for p in ps):
             return
-        human = next(p for p in ps if p["user_id"] is not None and not p["is_ghost"])
+        bot_slots = {p["slot"] for p in ps if p["status"] == "bot"}     # the Speakoff Bot or a ranked bot (server/bots.py)
+        human = next(p for p in ps if p["user_id"] is not None and not p["is_ghost"] and p["slot"] not in bot_slots)
         for p in ps:
             if p["status"] == "bot":
-                p["overall"], sc = _bot_scores(human["user_id"])
+                if human["status"] == "done" and human["overall"] is not None:
+                    p["overall"], sc = _bot_vs(human["user_id"], human["overall"])
+                else:                                    # the player did not answer: the bot just plays its level
+                    p["overall"], sc = _bot_scores(human["user_id"], p["rp_before"] - human["rp_before"] if p["user_id"] else 0)
                 p["scores"], p["status"] = json.dumps(sc), "done"
                 db.run("UPDATE match_players SET status='done', overall=?, scores=? WHERE match_id=? AND slot=?",
                        p["overall"], p["scores"], match_id, p["slot"])
@@ -353,11 +385,13 @@ def finish(match_id):
             res = ("none", "none")                       # neither answered: no RP change
         for p, r, o in ((a, res[0], b), (b, res[1], a)):
             delta = None
-            if p["user_id"] is not None and not p["is_ghost"] and r != "none" and m["kind"] != "friendly":
+            if p["slot"] in bot_slots and p["user_id"] is not None and r != "none" and m["kind"] != "friendly":
+                delta = bots.move_rp(p["user_id"], ranks.rp_change(p["rp_before"], o["rp_before"], r))
+            elif p["user_id"] is not None and not p["is_ghost"] and r != "none" and m["kind"] != "friendly":
                 u = rating(p["user_id"], m["lang"])
                 delta = ranks.rp_change(p["rp_before"], o["rp_before"], r)
-                if m["kind"] == "bot":
-                    delta = round(delta / 2)
+                if m["kind"] == "bot" and not any(q["user_id"] for q in ps if q["slot"] in bot_slots):
+                    delta = round(delta / 2)                 # the old Speakoff Bot: half RP
                 # a reached rank is kept: never below its division I (Gold I 0 RP = 900); Copper: never below 0
                 delta = max(delta, ranks.rank_base(u["rp"]) - u["rp"])
                 if delta < 0 and db.run("UPDATE users SET shields=shields-1 WHERE id=? AND shields>0",
@@ -368,7 +402,7 @@ def finish(match_id):
             db.run("UPDATE match_players SET result=?, rp_delta=? WHERE match_id=? AND slot=?", r, delta, match_id,
                    p["slot"])
         db.run("UPDATE matches SET status='done' WHERE id=?", match_id)
-        players = [p for p in ps if p["user_id"] is not None and not p["is_ghost"]]
+        players = [p for p in ps if p["user_id"] is not None and not p["is_ghost"] and p["slot"] not in bot_slots]
     for p in players:                                       # skills / achievements earned by this match
         try:
             new_awards[p["slot"]] = rewards.evaluate(p["user_id"])["new"]
@@ -454,15 +488,26 @@ def view(user, match_id):
         m = db.one("SELECT * FROM matches WHERE id=?", match_id)
     now = time.time()
     done = m["status"] == "done"
+    if not done:                                         # a ranked bot sends stickers like a person (server/bots.py)
+        for p in db.all_("SELECT * FROM match_players WHERE match_id=? AND status='bot' AND user_id IS NOT NULL", match_id):
+            b = db.one("SELECT * FROM users WHERE id=?", p["user_id"])
+            if bots.is_bot(b):
+                open_ = (me["status"] == "waiting" and now < m["speak_at"]) or me["status"] in ("uploaded", "running")
+                bots.emote_tick(m, me["slot"], p["slot"], b, open_)
     players = []
+    has_bot_user = False
     for p in db.all_("SELECT * FROM match_players WHERE match_id=? ORDER BY slot", match_id):
         u = db.one("SELECT * FROM users WHERE id=?", p["user_id"]) if p["user_id"] else None
         c = card(u, p["rp_before"]) if (u or not p["is_ghost"]) else card(None, p["rp_before"])
         if p["user_id"] and u is None:
             c.update(username="—", bot=False)
+        status = p["status"]
+        if bots.is_bot(u):                              # a ranked bot looks like a player: speaking, then scoring
+            has_bot_user = True
+            status = "waiting" if me["status"] == "waiting" else "running" if status == "bot" else status
         c.update(slot=p["slot"], me=p["slot"] == me["slot"], ghost=bool(p["is_ghost"]),
                  state={"waiting": "speaking", "uploaded": "scoring", "running": "scoring"}
-                 .get(p["status"], "ready") if not done else p["status"])
+                 .get(status, "ready") if not done else status)
         if done:
             extras = json.loads(p["extras"] or "{}")
             err = p["error"] or ""
@@ -482,7 +527,7 @@ def view(user, match_id):
                 c["audio"] = bool(p["audio_path"]) and Path(p["audio_path"]).exists()
                 c["shield"] = bool(extras.get("shield"))
         players.append(c)
-    return {"id": m["id"], "kind": m["kind"], "status": m["status"], "now": now, "reveal_at": m["reveal_at"],
+    return {"id": m["id"], "kind": "player" if has_bot_user and m["kind"] == "bot" else m["kind"], "status": m["status"], "now": now, "reveal_at": m["reveal_at"],
             "speak_at": m["speak_at"], "deadline": m["deadline"], "min_s": MIN_S, "max_s": MAX_S,
             "question": m["question"] if now >= m["reveal_at"] - 0.3 else None,
             "my_state": me["status"], "players": players,
@@ -501,7 +546,7 @@ def overview(user):
                      user["id"], HISTORY):
         opp = db.one("SELECT username FROM users WHERE id=?", r["opp_id"]) if r["opp_id"] else None
         history.append({"id": r["id"], "created": r["created"], "result": r["result"], "me": r["overall"],
-                        "opp": r["opp"], "rp_delta": r["rp_delta"], "kind": r["kind"],
+                        "opp": r["opp"], "rp_delta": r["rp_delta"], "kind": "player" if opp and r["kind"] == "bot" else r["kind"],
                         "opp_name": opp["username"] if opp else ("Speakoff Bot" if r["kind"] == "bot" else "—")})
     return {"me": card(user), "lang": lang_of(user), "langs": plans.learn_langs(user), "ban_until": ban_until(user), "max_rank": ranks.rank_of(max(user["best_rp"], user["rp"])),
             "season": ranks.season_id(), "season_no": ranks.season_number(), "season_end": end.isoformat(),
@@ -534,8 +579,9 @@ def leaderboard(user, scope="global", limit=50):
     sid = ranks.season_id()
     # one rank per player for all languages, so both boards mix every language (user, 2026-11-25)
     src, rpc, sc = "users u", "u.rp", "u.season"
-    where, args = (f"{sc}=? AND EXISTS (SELECT 1 FROM match_players p JOIN matches m ON m.id=p.match_id "
-                   "WHERE p.user_id=u.id AND p.is_ghost=0 AND m.kind!='friendly' AND m.season=?)"), [sid, sid]
+    # ranked bots (server/bots.py) are on the boards too, like players
+    where, args = (f"{sc}=? AND (u.is_bot=1 OR EXISTS (SELECT 1 FROM match_players p JOIN matches m ON m.id=p.match_id "
+                   "WHERE p.user_id=u.id AND p.is_ghost=0 AND m.kind!='friendly' AND m.season=?))"), [sid, sid]
     if scope == "national":
         if not user["country"]:
             return {"scope": scope, "country": None, "board": [], "me_place": None}

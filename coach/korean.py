@@ -45,8 +45,11 @@ def analyse(path, video=None, max_seconds=None):
 
 
 def topik_level(score):
-    """Overall /100 -> TOPIK speaking level 1-6 (0 = below level 1). PROVISIONAL until tuned on real recordings."""
-    for cut, lvl in ((90, 6), (78, 5), (65, 4), (52, 3), (38, 2), (25, 1)):
+    """Overall /100 -> TOPIK speaking level 1-6 (0 = below level 1).
+    Tuned 2026-11-29 (evaluate/check_final.py) on 43 Korean learners with a level from YouTube titles (TOPIK n급,
+    contest divisions, months of study) + 6 natives, grammar checked on each speaker's first minute:
+    exact 33% -> 58%, within one level 65% -> 84%."""
+    for cut, lvl in ((92, 6), (86, 5), (77, 4), (71, 3), (52, 2), (25, 1)):
         if score >= cut:
             return lvl
     return 0
@@ -78,7 +81,8 @@ def report(d, chosen=None):
     pron = (d.get("pronunciation") or {}).get("score")
     sec = {"fluency": d["fluency"]["score"], "grammar": x["grammar"], "vocabulary": x["vocabulary"], "pronunciation": pron}
     vals = [sec[s] for s in chosen if sec[s] is not None]
-    overall = round(sum(vals) / len(vals)) if vals else 0
+    from coach.level import round_half_down
+    overall = round_half_down(sum(vals) / len(vals)) if vals else 0
     lvl = topik_level(overall)
     return {"overall": overall, "sections": sec, "on_camera": None,
             "level": {"exam": "topik", "topik": lvl, "cefr": TOPIK_CEFR.get(lvl, "below A1"), "ielts": None,

@@ -211,7 +211,7 @@ async function refreshMe() {
   if (S.me) {
     setTheme(S.me.theme);
     if (S.me.lang !== S.lang) await setLang(S.me.lang);
-    if (!S.me.country) {                     // first visit: guess the country once (changeable in Settings)
+    if (!S.me.country && S.me.privacy_ok) {  // first visit after agreeing: guess the country once (changeable in Settings)
       const c = guessCountry();
       if (c) { const r = await api("/api/settings", { country: c }); if (r.ok) S.me = r.user; }
     }
@@ -660,7 +660,7 @@ async function viewRecord(arg) {
     <div class="stack">
       ${daily ? "" : langSwitch()}
       ${daily ? `<div class="hero"><div class="eyebrow">${esc(t("question"))}</div><div class="q" style="margin-bottom:0">${esc(question)}</div></div>`
-        : `<a class="card row between mock-entry" href="#/mock"><div class="row">${icon("doc")}<b>${esc(t(S.me.learn_lang === "ko" ? "mock_title_ko" : "mock_title"))}</b></div>${icon("back")}</a>`}
+        : `<a class="card row between mock-entry" href="#/mock"><div class="row">${icon("doc")}<b>${esc(t(mockKey("mock_title", S.me.learn_lang)))}</b></div>${icon("back")}</a>`}
       <div class="seg" id="modeSeg">
         <button data-mode="audio" class="${rec.mode === "audio" ? "on" : ""}">${icon("mic")} ${esc(t("mode_audio"))}</button>
         <button data-mode="video" class="${rec.mode === "video" ? "on" : ""}">${icon("video")} ${esc(t("mode_video"))}</button>
@@ -848,6 +848,8 @@ async function viewResult(id) {
           <div>${levelHtml(lv.cefr)}</div>
           ${lv.exam === "topik" ? `<div class="level-row"><span class="muted">${esc(t("topik_speaking"))}</span><b>${lv.topik ? esc(t("topik_level", { n: lv.topik })) : "–"}</b></div>
             <div class="level-row"><span class="muted"></span><span class="tag">${esc(t("beta"))}</span></div>`
+          : lv.exam ? `<div class="level-row"><span class="muted">${esc(t(lv.exam + "_speaking"))}</span><b>${esc(lv.exam_level || "–")}</b></div>
+            <div class="level-row"><span class="muted"></span><span class="tag">${esc(t("beta"))}</span></div>`
           : `<div class="level-row"><span class="muted">${esc(t("ielts"))}</span><b>${esc(lv.ielts)}</b></div>
           <div class="level-row"><span class="muted">${esc(t("toefl"))}</span><b>${esc(lv.toefl)}/6 · ${esc(lv.toefl_old)}/30</b></div>`}
         </div>
@@ -889,7 +891,7 @@ async function viewResult(id) {
           <dt>${esc(t("fillers"))}</dt><dd>${f.fillers}</dd><dt>${esc(t("repairs"))}</dt><dd>${f.repairs}</dd></dl></div></details>` : ""}
 
       ${r.chosen.includes("vocabulary") ? `<details class="acc"><summary>${esc(t("sec_vocabulary"))} · ${r.scores.vocabulary}</summary><div class="acc-body stack">
-        <dl class="kv"><dt>${esc(t(r.learn_lang === "ko" ? "ko_mid_words" : "b1_words"))}</dt><dd>${v.b1}%</dd><dt>${esc(t(r.learn_lang === "ko" ? "ko_adv_words" : "b2_words"))}</dt><dd>${v.b2}%</dd>
+        <dl class="kv"><dt>${esc(t(r.learn_lang && r.learn_lang !== "en" ? "ko_mid_words" : "b1_words"))}</dt><dd>${v.b1}%</dd><dt>${esc(t(r.learn_lang && r.learn_lang !== "en" ? "ko_adv_words" : "b2_words"))}</dt><dd>${v.b2}%</dd>
           <dt>${esc(t("variety"))}</dt><dd>${v.variety}</dd></dl>
         ${v.words.length ? `<div><div class="card-title">${esc(t("good_words"))}</div>${v.words.map((w) => `<span class="word">${esc(w)}</span>`).join("")}</div>` : ""}
       </div></details>` : ""}
@@ -1014,7 +1016,7 @@ async function viewProgress() {
         ${d.history.length ? d.history.map((h) => `
           <div class="hist" onclick="location.hash='#/result/${h.id}'">
             <div class="score ${h.status === "done" ? cls(h.overall) : ""}">${h.status === "done" ? h.overall : `<span class="spinner sm"></span>`}</div>
-            <div class="meta"><div class="t">${esc(h.is_mock ? t(h.learn_lang === "ko" ? "mock_history_ko" : "mock_history") : h.question || (h.status === "done" ? `${t("level")} ${levelParts(h.cefr)[0]}` : t("analysing")))}</div>
+            <div class="meta"><div class="t">${esc(h.is_mock ? t(mockKey("mock_history", h.learn_lang)) : h.question || (h.status === "done" ? `${t("level")} ${levelParts(h.cefr)[0]}` : t("analysing")))}</div>
               <div class="s">${icon(h.mode === "video" ? "video" : "mic")} ${esc(fmtDate(h.created, true))}${h.is_daily ? ` · ${esc(t("daily_badge"))}` : ""}</div></div>
           </div>`).join("") : `<p class="empty">${esc(t("no_history"))}</p>`}
       </div>
@@ -1659,7 +1661,7 @@ function statsBlock(s) {
   if (!s.matches) return `<p class="empty">${esc(t("stats_empty"))}</p>`;
   const rows = [
     ["st_wins", s.wins], ["st_losses", s.losses], ["st_draws", s.draws], ["st_longest_streak", s.longest_streak],
-    ["st_current_streak", s.current_streak > 0 ? `${s.current_streak} ${t("res_win")}` : s.current_streak < 0 ? `${-s.current_streak} ${t("res_loss")}` : "0"],
+    ["st_current_streak", Math.max(0, s.current_streak || 0)],
     ["st_average", s.average], ["st_perfect", s.perfect], ["st_top_score", s.top_score],
   ];
   const pair = s.max_rank ? `<div class="rank-pair">
@@ -2053,8 +2055,6 @@ function settingsHtml() {
             <div class="small" id="unHint"></div></div></form>
         <div class="li"><div><div class="lab">${esc(t("share_answers"))}</div><div class="muted small">${esc(t("share_answers_sub"))}</div></div>
           ${seg("shareSeg", [["on", t("sound_on")], ["off", t("sound_off")]], m.share_answers ? "on" : "off")}</div>
-        <div class="li"><div><div class="lab">${esc(t("voice_setting"))}</div><div class="muted small">${esc(t("voice_setting_sub"))}</div></div>
-          ${seg("voiceCSeg", [["on", t("sound_on")], ["off", t("sound_off")]], m.voice_consent ? "on" : "off")}</div>
         <div class="li" style="flex-wrap:wrap;gap:10px"><div><div class="lab">${esc(t("learning_languages"))}</div>
             <div class="muted small">${esc(m.lang_cap ? t("langs_of", { n: (m.learn_langs || []).length, cap: m.lang_cap }) : t("langs_all"))}</div>
             ${Object.keys(m.lang_cooling || {}).length ? `<div class="muted small">${esc(t("lang_slot_free", { date: fmtDate(Object.values(m.lang_cooling).sort()[0]) }))}</div>` : ""}</div>
@@ -2116,13 +2116,6 @@ function bindSettings() {
     return res.ok;
   }
   $$("#themeSeg button").forEach((b) => b.onclick = async () => { setTheme(b.dataset.v); if (await save({ theme: b.dataset.v })) toast(t("saved")); viewProfile(); });
-  $$("#voiceCSeg button").forEach((b) => b.onclick = async () => {
-    const on = b.dataset.v === "on";
-    if (on === !!S.me.voice_consent) return;
-    if (!on && !confirm(t("voice_withdraw_confirm"))) return;
-    if (await save({ voice_consent: on })) toast(t(on ? "saved" : "voice_deleted"));
-    viewProfile();
-  });
   $$("#shareSeg button").forEach((b) => b.onclick = async () => { if (await save({ share_answers: b.dataset.v === "on" })) toast(t("saved")); viewProfile(); });
   $$("#learnChips .learn-chip").forEach((b) => b.onclick = async () => {
     const now = S.me.learn_langs || [];
@@ -2227,8 +2220,10 @@ function bindLangSwitch(after) {
     after();
   });
 }
-const LEARN = [["en", "🇬🇧", "English", true], ["ko", "🇰🇷", "한국어", true], ["es", "🇪🇸", "Español", false],
-  ["de", "🇩🇪", "Deutsch", false], ["ja", "🇯🇵", "日本語", false]];
+const LEARN = [["en", "🇬🇧", "English", true], ["ko", "🇰🇷", "한국어", true], ["es", "🇪🇸", "Español", true],
+  ["de", "🇩🇪", "Deutsch", true], ["ja", "🇯🇵", "日本語", true]];
+// mock-test texts: "mock_title" (IELTS) or "mock_title_ko" / "_es" / "_de" / "_ja" (TOPIK, DELE, Goethe, JLPT)
+const mockKey = (k, lang) => (lang && lang !== "en" ? `${k}_${lang}` : k);
 async function viewPrivacy() {
   const agree = !S.me.privacy_ok;
   tabbar.hidden = agree;
@@ -2253,7 +2248,7 @@ async function viewPrivacy() {
           <dl class="kv"><dt>${esc(t("voice_purpose_l"))}</dt><dd>${esc(t("voice_purpose"))}</dd>
             <dt>${esc(t("voice_items_l"))}</dt><dd>${esc(t("voice_items"))}</dd>
             <dt>${esc(t("voice_keep_l"))}</dt><dd>${esc(t("voice_keep"))}</dd></dl>
-          <p class="muted small">${esc(t("voice_optional"))}</p>
+          <p class="muted small">${esc(t("voice_required"))}</p>
           <label class="row agree-row"><input type="checkbox" id="pvVoice"><span>${esc(t("voice_agree"))}</span></label></div>
         <label class="row agree-row"><input type="checkbox" id="pvAge"><span>${esc(t("privacy_age"))}</span></label>
         <button class="btn block big" id="pvGo" disabled>${esc(t("privacy_agree"))}</button>
@@ -2265,7 +2260,9 @@ async function viewPrivacy() {
     $("#pvBody").innerHTML = await loadPolicy();
   };
   if (!agree) return;
-  $("#pvAge").onchange = (e) => { $("#pvGo").disabled = !e.target.checked; };
+  const ready = () => { $("#pvGo").disabled = !($("#pvAge").checked && $("#pvVoice").checked); };
+  $("#pvAge").onchange = ready;
+  $("#pvVoice").onchange = ready;
   $("#pvGo").onclick = async () => {
     $("#pvGo").disabled = true;
     const r = await api("/api/privacy/accept", { voice_consent: $("#pvVoice").checked });
@@ -2411,7 +2408,7 @@ function mockStop() {
 async function viewMock() {
   leaveHooks.push(mockStop);
   const d = await api("/api/mock");
-  const mockT = (k) => t(d.test && d.test.lang === "ko" ? k + "_ko" : k);
+  const mockT = (k) => t(mockKey(k, d.test && d.test.lang));
   if (d.lang_soon) { render(`<div class="page-head">${backBtn("#/record")}</div><div class="card center stack"><h3>${esc(t("mock_lang_soon"))}</h3></div>`); return; }
   if (!d.test) return;
   const L = d.limits, T = d.test;
@@ -2537,7 +2534,7 @@ function mockCueCard(T) {
 function mockSend(T) {
   if (mk.stream) mk.stream.getTracks().forEach((x) => x.stop());
   mk.stream = null;
-  mockScreen(t(T.lang === "ko" ? "mock_title_ko" : "mock_title"), `<div class="card analysing"><div class="spinner"></div><h2 id="upText">${esc(t("uploading", { pct: 0 }))}</h2>
+  mockScreen(t(mockKey("mock_title", T.lang)), `<div class="card analysing"><div class="spinner"></div><h2 id="upText">${esc(t("uploading", { pct: 0 }))}</h2>
     <div class="progress-line" style="margin-top:14px"><i id="upBar"></i></div><div class="error center" id="err"></div></div>`);
   const fd = new FormData();
   fd.append("set", T.id);
