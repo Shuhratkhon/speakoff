@@ -184,6 +184,49 @@ CREATE TABLE IF NOT EXISTS user_awards (        -- achievement tiers, award = "<
     earned    TEXT NOT NULL,
     PRIMARY KEY (user_id, kind, award)
 );
+CREATE TABLE IF NOT EXISTS season_prizes (      -- end-of-season prizes (server/prizes.py)
+    season    TEXT NOT NULL,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope     TEXT NOT NULL,                    -- 'global' | 'national'
+    place     INTEGER NOT NULL,
+    country   TEXT,
+    items     TEXT NOT NULL,                    -- JSON list of item ids (frames, stickers)
+    credits   INTEGER NOT NULL DEFAULT 0,
+    created   REAL NOT NULL,
+    seen      INTEGER NOT NULL DEFAULT 0,       -- 1 once the winner saw the pop-up
+    PRIMARY KEY (season, user_id, scope)
+);
+CREATE TABLE IF NOT EXISTS api_tokens (         -- sign-in for the phone apps (Authorization: Bearer ...)
+    token_hash TEXT PRIMARY KEY,                -- SHA-256 of the token; the token itself is never stored
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created   REAL NOT NULL,
+    last_used REAL NOT NULL,
+    device    TEXT
+);
+CREATE TABLE IF NOT EXISTS blocks (             -- players a player blocked (server/blocks.py)
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created    REAL NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+);
+CREATE TABLE IF NOT EXISTS mail (               -- mailbox messages to a player (server/mail.py)
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL,                    -- plan | item | block | prize | support | gift
+    params    TEXT,                             -- JSON for the message template
+    title     TEXT,                             -- support / gift messages: the text itself
+    body      TEXT,
+    credits   INTEGER NOT NULL DEFAULT 0,       -- gift given with the message
+    item      TEXT,
+    created   REAL NOT NULL,
+    read      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mail_user ON mail(user_id, id);
+CREATE TABLE IF NOT EXISTS season_done (        -- seasons whose prizes were given out
+    season    TEXT PRIMARY KEY,
+    at        REAL NOT NULL,
+    winners   INTEGER NOT NULL DEFAULT 0
+);
 """
 
 # columns added after the first version (added to an old database on start)

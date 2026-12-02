@@ -5,6 +5,7 @@ Run (from the Speaking_Coach folder, or press Run on this file in PyCharm):
 Data (database, recordings) is in server/data/. Sign-up codes: see server/mailer.py (test mode without SMTP).
 """
 
+import hashlib
 import json
 import re
 import secrets
@@ -23,7 +24,7 @@ from flask import Flask, abort, g, jsonify, request, send_file, send_from_direct
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 
 from coach.i18n import LANGS, VOICES, ui  # noqa: E402
-from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker, clock  # noqa: E402
+from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker, clock, prizes, config, limits, blocks, mail  # noqa: E402
 
 FRONT = ROOT / "front_end"
 SECTIONS = ["fluency", "grammar", "vocabulary", "pronunciation"]
@@ -46,6 +47,37 @@ def _secret_key():
 
 
 app.secret_key = _secret_key()
+if config.PRODUCTION:                      # HTTPS only (critical launch fix 2026-12-01)
+    app.config.update(SESSION_COOKIE_SECURE=True)
+if config.PROXIES:                         # the real client address / https from Caddy or nginx in front
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=config.PROXIES, x_proto=config.PROXIES, x_host=config.PROXIES)
+
+# guessing limits (server/limits.py): per account and per address
+SIGNIN_USER = (5, 15 * 60)                 # 5 wrong passwords for one username in 15 minutes
+SIGNIN_IP = (20, 15 * 60)                  # 20 wrong passwords from one address in 15 minutes
+CODES_IP = (10, 60 * 60)                   # 10 sign-up / reset codes from one address an hour
+
+
+def _ip():
+    return request.remote_addr or "?"
+
+
+def _too_many(*keys_limits):
+    for key, (limit, window) in keys_limits:
+        wait = limits.blocked(key, limit, window)
+        if wait:
+            return err("err_too_many", 429, n=max(1, round(wait / 60)))
+    return None
+
+
+def _code_reply(sent, code, **extra):
+    """On your PC without e-mail set up the code is shown on the page (testing); in production never."""
+    if sent:
+        return jsonify({"ok": True, "dev_code": None, "resend_in": CODE_RESEND, **extra})
+    if config.PRODUCTION:
+        return err("err_send_failed", 503)
+    return jsonify({"ok": True, "dev_code": code, "resend_in": CODE_RESEND, **extra})
 
 
 # ------------------------------------------------------------------ helpers
@@ -58,8 +90,41 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+API_VERSION = 1                  # bump when an endpoint changes in a way old app builds cannot handle
+MIN_APP_VERSION = "1.0.0"        # older phone app builds are asked to update (GET /api/version)
+APP_ORIGINS = {"capacitor://localhost", "https://localhost", "http://localhost", "ionic://localhost"}   # Capacitor apps
+
+
+def _bearer_uid():
+    """Phone apps sign in with a token (Authorization: Bearer ...) instead of the website's cookie."""
+    h = request.headers.get("Authorization", "")
+    if not h.startswith("Bearer "):
+        return None
+    th = hashlib.sha256(h[7:].strip().encode()).hexdigest()
+    row = db.one("SELECT user_id, last_used FROM api_tokens WHERE token_hash=?", th)
+    if row is None:
+        return None
+    if time.time() - row["last_used"] > 3600:
+        db.run("UPDATE api_tokens SET last_used=? WHERE token_hash=?", time.time(), th)
+    return row["user_id"]
+
+
+def _signed_in(uid):
+    """Sign in: a session cookie for the website; the phone app (header X-Client: app) also gets a token,
+    added to the JSON reply by _add_token()."""
+    session.clear()
+    session.permanent = True
+    session["uid"] = uid
+    if request.headers.get("X-Client") == "app":
+        token = secrets.token_urlsafe(32)
+        db.run("INSERT INTO api_tokens (token_hash, user_id, created, last_used, device) VALUES (?,?,?,?,?)",
+               hashlib.sha256(token.encode()).hexdigest(), uid, time.time(), time.time(),
+               (request.headers.get("X-Device") or "")[:60])
+        g.new_token = token
+
+
 def current_user():
-    uid = session.get("uid")
+    uid = _bearer_uid() or session.get("uid")
     u = db.one("SELECT * FROM users WHERE id=?", uid) if uid else None
     return shop.member_credits(shop.expire(u)) if u else None
 
@@ -95,6 +160,43 @@ def login_required(f):
     return wrapper
 
 
+@app.after_request
+def _add_token(resp):
+    """Hand a new app token to the phone app inside the sign-in reply."""
+    token = g.pop("new_token", None)
+    if token and resp.is_json:
+        data = resp.get_json()
+        if isinstance(data, dict):
+            data["token"] = token
+            resp.set_data(json.dumps(data))
+    return resp
+
+
+@app.after_request
+def _cors(resp):
+    """The phone apps (Capacitor) call the API from their own origin; the website itself needs no CORS."""
+    origin = request.headers.get("Origin")
+    if origin in APP_ORIGINS and request.path.startswith("/api/"):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Vary"] = "Origin"
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-SC, X-Act, X-Client, X-Device, X-App-Version"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Access-Control-Max-Age"] = "86400"
+    return resp
+
+
+@app.before_request
+def _preflight():
+    if request.method == "OPTIONS" and request.path.startswith("/api/"):
+        return ("", 204)
+
+
+@app.get("/api/version")
+def api_version():
+    """For the phone apps: the API version and the oldest app build that still works."""
+    return jsonify({"api": API_VERSION, "min_app": MIN_APP_VERSION})
+
+
 @app.before_request
 def csrf_guard():
     """State-changing calls must come from our own page: a custom header cannot be sent by another site
@@ -111,7 +213,8 @@ def user_json(u):
             "display_name": u["display_name"], "learn_lang": u["learn_lang"], "learn_langs": plans.learn_langs(u),
             "privacy_ok": (u["privacy_version"] or 0) >= PRIVACY_VERSION and u["voice_consent"] == 1, "voice_consent": u["voice_consent"] == 1,
             "lang_cap": plans.plan_of(u)["langs"], "lang_cooling": plans.lang_cooling(u), "country_change": ranks.country_change(u),
-            "has_password": bool(u["has_password"]), "google": bool(u["google_sub"]), "apple": bool(u["apple_sub"])}
+            "has_password": bool(u["has_password"]), "google": bool(u["google_sub"]), "apple": bool(u["apple_sub"]),
+            "prizes": prizes.unseen(u["id"]), "mail_unread": mail.unread(u["id"])}                 # season prizes not shown yet (pop-up)
 
 
 def normalise_contact(kind, value):
@@ -127,7 +230,14 @@ def normalise_contact(kind, value):
 
 @app.get("/")
 def index():
-    return send_from_directory(FRONT, "index.html")
+    """The page, with version numbers on script.js / style.css (their change time), so browsers and the phone app
+    always load the newest files after an update instead of a cached old copy (user, 2026-12-03)."""
+    html = (FRONT / "index.html").read_text(encoding="utf-8")
+    for name in ("script.js", "style.css"):
+        html = html.replace(f'"{name}"', f'"{name}?v={int((FRONT / name).stat().st_mtime)}"')
+    resp = app.response_class(html, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-cache"                 # always ask for the newest page
+    return resp
 
 
 @app.get("/favicon.ico")
@@ -150,6 +260,16 @@ th,td{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid
 nav{max-width:760px;margin:0 auto;padding:16px 16px 0;display:flex;flex-wrap:wrap;gap:6px}
 nav a{font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--muted)}
 nav a.on{color:var(--text);border-color:var(--accent)}"""
+
+
+@app.get("/terms")
+def terms_page():
+    """Public Terms of Service (English for now; the stores need a public link)."""
+    body = (FRONT / "terms" / "en.html").read_text(encoding="utf-8")
+    html = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Speakoff Terms of Service</title>'
+            f'<style>{PRIVACY_CSS}</style></head><body><main id="policy">{body}</main></body></html>')
+    return html
 
 
 @app.get("/privacy")
@@ -198,13 +318,16 @@ def i18n(lang):
 def auth_start():
     body = request.get_json(force=True)
     kind = body.get("method")
-    if kind not in ("email", "phone"):
+    if kind != "email":                                      # e-mail only: no phone sign-up (user, 2026-12-01)
         abort(400)
     contact = normalise_contact(kind, body.get("contact"))
     if not contact:
         return err("err_email" if kind == "email" else "err_phone")
     if db.one("SELECT id FROM users WHERE contact=?", contact):
         return err("err_contact_taken")
+    stop = _too_many((f"codes:{_ip()}", CODES_IP))
+    if stop:
+        return stop
     old = db.one("SELECT sent_at FROM codes WHERE contact=?", contact)
     if old and time.time() - old["sent_at"] < CODE_RESEND:
         return err("err_wait", n=int(CODE_RESEND - (time.time() - old["sent_at"])) + 1)
@@ -216,9 +339,12 @@ def auth_start():
     except Exception as e:                                     # mail server problem: fall back to test mode
         print("email failed:", e)
         sent = False
+    limits.hit(f"codes:{_ip()}")
+    if not sent and config.PRODUCTION:
+        db.run("DELETE FROM codes WHERE contact=?", contact)
     session["signup_contact"] = contact
     session.pop("signup_verified", None)
-    return jsonify({"ok": True, "contact": contact, "dev_code": None if sent else code, "resend_in": CODE_RESEND})
+    return _code_reply(sent, code, contact=contact)
 
 
 def _mask(email):
@@ -235,6 +361,9 @@ def auth_forgot():
     if u is None or u["contact_type"] != "email" or "@" not in (u["contact"] or ""):
         return err("err_no_email_account")
     key = "reset:" + u["contact"]
+    stop = _too_many((f"codes:{_ip()}", CODES_IP), (f"reset:{u['id']}", (5, 60 * 60)))
+    if stop:
+        return stop
     old = db.one("SELECT sent_at FROM codes WHERE contact=?", key)
     if old and time.time() - old["sent_at"] < CODE_RESEND:
         return err("err_wait", n=int(CODE_RESEND - (time.time() - old["sent_at"])) + 1)
@@ -246,8 +375,12 @@ def auth_forgot():
     except Exception as e:
         print("email failed:", e)
         sent = False
+    limits.hit(f"codes:{_ip()}")
+    limits.hit(f"reset:{u['id']}")
+    if not sent and config.PRODUCTION:
+        db.run("DELETE FROM codes WHERE contact=?", key)
     session["reset_uid"] = u["id"]
-    return jsonify({"ok": True, "to": _mask(u["contact"]), "dev_code": None if sent else code, "resend_in": CODE_RESEND})
+    return _code_reply(sent, code, to=_mask(u["contact"]))
 
 
 @app.post("/api/auth/reset")
@@ -272,9 +405,7 @@ def auth_reset():
         return err("err_password_match")
     db.run("DELETE FROM codes WHERE contact=?", row["contact"])
     db.run("UPDATE users SET pw_hash=?, has_password=1 WHERE id=?", generate_password_hash(pw), u["id"])
-    session.clear()
-    session.permanent = True
-    session["uid"] = u["id"]                       # signed in right away
+    _signed_in(u["id"])                            # signed in right away
     return jsonify({"ok": True})
 
 
@@ -326,9 +457,7 @@ def auth_create():
     db.run("UPDATE users SET has_password=? WHERE id=?", int(has_pw), cur.lastrowid)
     if social:
         db.run(f"UPDATE users SET {social}_sub=? WHERE id=?", v["sub"], cur.lastrowid)
-    session.clear()
-    session.permanent = True
-    session["uid"] = cur.lastrowid
+    _signed_in(cur.lastrowid)
     return jsonify({"ok": True})
 
 
@@ -356,9 +485,7 @@ def auth_oauth():
         if u is not None:                                    # same verified e-mail: link this sign-in method
             db.run(f"UPDATE users SET {col}=? WHERE id=?", info["sub"], u["id"])
     if u is not None:
-        session.clear()
-        session.permanent = True
-        session["uid"] = u["id"]
+        _signed_in(u["id"])
         return jsonify({"ok": True, "new": False})
     contact = info["email"] if info["email"] and info["email_verified"] else f"{provider}:{info['sub']}"
     if db.one("SELECT id FROM users WHERE contact=?", contact):
@@ -371,18 +498,27 @@ def auth_oauth():
 @app.post("/api/auth/signin")
 def auth_signin():
     body = request.get_json(force=True)
-    u = db.one("SELECT * FROM users WHERE username=?", (body.get("username") or "").strip())
+    name = (body.get("username") or "").strip()
+    ukey, ikey = f"signin:{name.lower()}", f"signin_ip:{_ip()}"
+    stop = _too_many((ukey, SIGNIN_USER), (ikey, SIGNIN_IP))
+    if stop:
+        return stop
+    u = db.one("SELECT * FROM users WHERE username=?", name)
     if u is None or u["is_bot"] or not check_password_hash(u["pw_hash"], body.get("password") or ""):
+        limits.hit(ukey)
+        limits.hit(ikey)
         time.sleep(0.5)                                         # slows down password guessing
         return err("err_signin")
-    session.clear()
-    session.permanent = True
-    session["uid"] = u["id"]
+    limits.clear(ukey)
+    _signed_in(u["id"])
     return jsonify({"ok": True})
 
 
 @app.post("/api/auth/signout")
 def auth_signout():
+    h = request.headers.get("Authorization", "")
+    if h.startswith("Bearer "):                      # phone app: this device's token stops working
+        db.run("DELETE FROM api_tokens WHERE token_hash=?", hashlib.sha256(h[7:].strip().encode()).hexdigest())
     session.clear()
     return jsonify({"ok": True})
 
@@ -522,6 +658,7 @@ def shop_buy():
         u = shop.buy(g.user, body.get("item"), body.get("ref"))
     except shop.ShopError as e:
         return err(str(e))
+    mail.send(g.user["id"], "item", {"item": body.get("item"), "shop": True})
     return jsonify({"ok": True, "user": user_json(u), "shop": shop.state(u), "usage": plans.usage(u, db)})
 
 
@@ -538,6 +675,7 @@ def cosmetics_action(action):
     try:
         if action == "buy":
             u = cosmetics.buy(g.user, body.get("item"))
+            mail.send(g.user["id"], "item", {"item": body.get("item")})
         elif action == "wear":
             u = cosmetics.wear(g.user, body.get("kind"), body.get("item") or "")
         else:
@@ -643,6 +781,8 @@ def plan_choose():
     plan, period = body.get("plan"), body.get("period", "monthly")
     if plan not in plans.PLANS or period not in ("monthly", "yearly"):
         abort(400)
+    if plan != "free" and config.PRODUCTION:                 # no payments yet: paid plans cannot be switched on
+        return err("payments_soon", 403)
     if plan == "free":
         db.run("UPDATE users SET plan='free', plan_period=NULL, plan_renews=NULL WHERE id=?", g.user["id"])
     else:
@@ -650,6 +790,7 @@ def plan_choose():
         db.run("UPDATE users SET plan=?, plan_period=?, plan_renews=? WHERE id=?", plan, period, renews, g.user["id"])
     if plan != "free":
         shop.join_bonus(db.one("SELECT * FROM users WHERE id=?", g.user["id"]))
+        mail.send(g.user["id"], "plan", {"plan": plan, "period": period, "renews": renews})
     u = current_user()
     return jsonify({"ok": True, "user": user_json(u), "usage": plans.usage(u, db)})
 
@@ -832,6 +973,47 @@ def recording_audio(rec_id):
     if not r["audio_path"] or r["audio_deleted"] or not Path(r["audio_path"]).exists():
         abort(404)
     return send_file(r["audio_path"], mimetype="audio/ogg")
+
+
+@app.post("/api/users/<username>/<action>")
+@login_required
+def user_block(username, action):
+    """Block / unblock a player (Settings lists the blocked ones)."""
+    if action not in ("block", "unblock"):
+        abort(404)
+    u = db.one("SELECT id FROM users WHERE username=?", username)
+    if u is None:
+        return err("user_not_found", 404)
+    problem = blocks.block(g.user["id"], u["id"]) if action == "block" else blocks.unblock(g.user["id"], u["id"])
+    if not problem and action == "block":
+        mail.send(g.user["id"], "block", {"name": username})
+    return err(problem) if problem else jsonify({"ok": True})
+
+
+@app.get("/api/mail")
+@login_required
+def mail_list():
+    return jsonify({"mail": mail.listing(g.user["id"]), "unread": mail.unread(g.user["id"])})
+
+
+@app.post("/api/mail/read")
+@login_required
+def mail_read():
+    mail.mark_read(g.user["id"], (request.get_json(force=True) or {}).get("ids"))
+    return jsonify({"ok": True, "unread": mail.unread(g.user["id"])})
+
+
+@app.get("/api/blocks")
+@login_required
+def blocked_list():
+    return jsonify({"blocked": blocks.listing(g.user["id"])})
+
+
+@app.post("/api/prizes/seen")
+@login_required
+def prizes_seen():
+    prizes.mark_seen(g.user["id"])
+    return jsonify({"ok": True})
 
 
 @app.get("/api/ranked/match/<match_id>/analysis")
@@ -1108,8 +1290,9 @@ def public_profile(username):
         stats["cur_rank"] = ranked.card(u)["rank"]
         stats["max_rank"] = ranks.rank_of(max(u["best_rp"], u["rp"]))
     live = friends._card(u)                           # online dot + what they are doing, as in the friends list
+    blocked = blocks.blocked_by_me(g.user["id"], u["id"])
     return jsonify({"card": ranked.card(u), "stats": stats, "skills": rewards.owned_skills(u["id"]), "achs": achs,
-                    "online": live["online"], "activity": live.get("activity"),
+                    "online": live["online"] and not blocked, "activity": live.get("activity"), "blocked": blocked,
                     "relation": friends.relation(g.user["id"], u["id"]),
                     "skills_earned": n_skills, "achs_earned": n_achs, "me": u["id"] == g.user["id"],
                     "best_rank": ranks.rank_of(u["best_rp"])})

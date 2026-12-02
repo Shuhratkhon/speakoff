@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Speakoff</title>
+<style>
+  :root { --bg: #1E1F22; --surface: #2B2D30; --border: #393B40; --text: #DFE1E5; --muted: #8C9098; --accent: #3574F0;
+    --bad: #E55765; --hero: linear-gradient(135deg, #2E5BD8 0%, #3574F0 45%, #7A5AF0 100%); color-scheme: dark; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #F7F8FA; --surface: #FFFFFF; --border: #E3E5EA; --text: #1E1F22; --muted: #6C707E; --bad: #D93D4A;
+      --hero: linear-gradient(135deg, #3574F0 0%, #4E86F5 50%, #8A6CF5 100%); color-scheme: light; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", Roboto, sans-serif;
+    display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    -webkit-font-smoothing: antialiased; }
+  .glow { position: fixed; inset: -30% -30% auto; height: 70%; background: var(--hero); filter: blur(90px); opacity: .22; pointer-events: none; }
+  .card { position: relative; width: 100%; max-width: 380px; text-align: center; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 28px; padding: 34px 26px 26px; box-shadow: 0 12px 40px rgba(0,0,0,.28); animation: up .5s cubic-bezier(.2,.9,.3,1) both; }
+  .logo { width: 64px; height: 64px; border-radius: 18px; display: block; margin: 0 auto 22px; box-shadow: 0 6px 20px rgba(53,116,240,.35); }
+  .signal { width: 92px; height: 92px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; position: relative;
+    background: radial-gradient(circle, rgba(229,87,101,.18) 0%, rgba(229,87,101,0) 70%); }
+  .signal::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--bad); opacity: .45; animation: ping 2.2s ease-out infinite; }
+  .signal svg { width: 48px; height: 48px; }
+  h1 { font-size: 22px; margin: 0 0 8px; font-weight: 800; letter-spacing: -.01em; }
+  p { margin: 0 0 22px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+  button { width: 100%; min-height: 52px; border: 0; border-radius: 16px; background: var(--hero); color: #fff; font-size: 16px;
+    font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer;
+    box-shadow: 0 8px 22px -8px rgba(53,116,240,.7); transition: transform .1s ease, filter .15s ease; }
+  button:active { transform: scale(.97); }
+  button[disabled] { filter: saturate(.7) brightness(.95); }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.4); border-top-color: #fff; animation: spin .8s linear infinite; display: none; }
+  button[disabled] .spin { display: block; }
+  .hint { margin: 14px 0 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.6s ease-in-out infinite; }
+  @keyframes up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes ping { 0% { transform: scale(.6); opacity: .6; } 100% { transform: scale(1.25); opacity: 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main class="card" role="alert">
+  <img class="logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMzAgMTMwIj4KICA8dGl0bGU+U3BlYWtvZmY8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSIxMzAiIGhlaWdodD0iMTMwIiByeD0iMzAiIGZpbGw9IiMwNjBFMjQiLz4KICA8Zz4KICAgIDxwYXRoIGQ9Ik0yMCAyMCBoNDggYTEwIDEwIDAgMCAxIDEwIDEwIHY0MCBhMTAgMTAgMCAwIDEgLTEwIDEwIGgtMzAgbC0xNCAxMSB2LTExIGgtNCBhMTAgMTAgMCAwIDEgLTEwIC0xMCB2LTQwIGExMCAxMCAwIDAgMSAxMCAtMTB6IiBmaWxsPSIjRkZGRkZGIi8+CiAgICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0NCA0OSkgcm90YXRlKC00NSkiPgogICAgICA8cG9seWdvbiBwb2ludHM9IjAsLTI1IDIuOCwtMTkuNSAyLjgsOCAtMi44LDggLTIuOCwtMTkuNSIgZmlsbD0iIzFFNkJGRiIvPgogICAgICA8bGluZSB4MT0iMCIgeTE9Ii0xOCIgeDI9IjAiIHkyPSI1IiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS13aWR0aD0iMC45IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOSIvPgogICAgICA8cmVjdCB4PSItNS42IiB5PSI4IiB3aWR0aD0iMTEuMiIgaGVpZ2h0PSIzLjQiIHJ4PSIxLjciIGZpbGw9IiMwNjBFMjQiLz4KICAgICAgPGNpcmNsZSBjeD0iLTUuOCIgY3k9IjkuNyIgcj0iMiIgZmlsbD0iIzM4QTNGRiIvPgogICAgICA8Y2lyY2xlIGN4PSI1LjgiIGN5PSI5LjciIHI9IjIiIGZpbGw9IiMzOEEzRkYiLz4KICAgICAgPHJlY3QgeD0iLTEuOSIgeT0iMTEuNCIgd2lkdGg9IjMuOCIgaGVpZ2h0PSI4LjIiIHJ4PSIxIiBmaWxsPSIjMDYwRTI0Ii8+CiAgICAgIDxwYXRoIGQ9Ik0tMS45IDEzLjYgbDMuOCAtMS40IE0tMS45IDE2IGwzLjggLTEuNCBNLTEuOSAxOC40IGwzLjggLTEuNCIgc3Ryb2tlPSIjMzhBM0ZGIiBzdHJva2Utd2lkdGg9IjAuOCIvPgogICAgICA8Y2lyY2xlIGN4PSIwIiBjeT0iMjEuOCIgcj0iMi43IiBmaWxsPSIjMUU2QkZGIiBzdHJva2U9IiMwNjBFMjQiIHN0cm9rZS13aWR0aD0iMSIvPgogICAgPC9nPgogICAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDQgNDkpIHJvdGF0ZSg0NSkiPgogICAgICA8cG9seWdvbiBwb2ludHM9IjAsLTI1IDIuOCwtMTkuNSAyLjgsOCAtMi44LDggLTIuOCwtMTkuNSIgZmlsbD0iIzFFNkJGRiIvPgogICAgICA8bGluZSB4MT0iMCIgeTE9Ii0xOCIgeDI9IjAiIHkyPSI1IiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS13aWR0aD0iMC45IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuOSIvPgogICAgICA8cmVjdCB4PSItNS42IiB5PSI4IiB3aWR0aD0iMTEuMiIgaGVpZ2h0PSIzLjQiIHJ4PSIxLjciIGZpbGw9IiMwNjBFMjQiLz4KICAgICAgPGNpcmNsZSBjeD0iLTUuOCIgY3k9IjkuNyIgcj0iMiIgZmlsbD0iIzM4QTNGRiIvPgogICAgICA8Y2lyY2xlIGN4PSI1LjgiIGN5PSI5LjciIHI9IjIiIGZpbGw9IiMzOEEzRkYiLz4KICAgICAgPHJlY3QgeD0iLTEuOSIgeT0iMTEuNCIgd2lkdGg9IjMuOCIgaGVpZ2h0PSI4LjIiIHJ4PSIxIiBmaWxsPSIjMDYwRTI0Ii8+CiAgICAgIDxwYXRoIGQ9Ik0tMS45IDEzLjYgbDMuOCAtMS40IE0tMS45IDE2IGwzLjggLTEuNCBNLTEuOSAxOC40IGwzLjggLTEuNCIgc3Ryb2tlPSIjMzhBM0ZGIiBzdHJva2Utd2lkdGg9IjAuOCIvPgogICAgICA8Y2lyY2xlIGN4PSIwIiBjeT0iMjEuOCIgcj0iMi43IiBmaWxsPSIjMUU2QkZGIiBzdHJva2U9IiMwNjBFMjQiIHN0cm9rZS13aWR0aD0iMSIvPgogICAgPC9nPgogICAgPHBhdGggZD0iTTEyMCA2MiBoLTQwIGExMCAxMCAwIDAgMCAtMTAgMTAgdjI2IGExMCAxMCAwIDAgMCAxMCAxMCBoMjYgbDE0IDExIHYtMTEgYTEwIDEwIDAgMCAwIDEwIC0xMCB2LTI2IGExMCAxMCAwIDAgMCAtMTAgLTEweiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMkQ3QkZGIiBzdHJva2Utd2lkdGg9IjkiIG9wYWNpdHk9IjAuMyIvPgogICAgPHBhdGggZD0iTTEyMCA2MiBoLTQwIGExMCAxMCAwIDAgMCAtMTAgMTAgdjI2IGExMCAxMCAwIDAgMCAxMCAxMCBoMjYgbDE0IDExIHYtMTEgYTEwIDEwIDAgMCAwIDEwIC0xMCB2LTI2IGExMCAxMCAwIDAgMCAtMTAgLTEweiIgZmlsbD0iIzA2MEUyNCIgc3Ryb2tlPSIjMzhBM0ZGIiBzdHJva2Utd2lkdGg9IjQiLz4KICAgIDxwYXRoIGQ9Ik04OCA3OSB2MTIgTTk2IDc0IHYyMiBNMTA0IDgxIHY4IiBzdHJva2U9IiMzOEEzRkYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPC9nPgo8L3N2Zz4K" alt="Speakoff">
+  <div class="signal" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--bad)">
+      <path d="M2 8.8a15 15 0 0 1 4.6-2.9M9.5 5.2A15 15 0 0 1 22 8.8"/><path d="M5 12.5a10 10 0 0 1 3.4-2M13.6 10.2A10 10 0 0 1 19 12.5"/>
+      <path d="M8.5 16.1a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/><path d="M3 3l18 18"/>
+    </svg>
+  </div>
+  <h1 id="t">No connection</h1>
+  <p id="b">Speakoff needs the internet to score your speaking. Check your Wi-Fi or mobile data.</p>
+  <button id="retry"><span class="spin"></span><span id="r">Try again</span></button>
+  <div class="hint"><span class="dot"></span><span id="h">We'll reconnect automatically.</span></div>
+</main>
+<script>
+  // shown by the app when speakoffapp.com cannot be reached (capacitor.config.json: server.errorPath)
+  const SITE = "https://speakoffapp.com";
+  const T = {
+    en: ["No connection", "Speakoff needs the internet to score your speaking. Check your Wi-Fi or mobile data.", "Try again", "Checking…", "We'll reconnect automatically."],
+    ko: ["인터넷 연결 없음", "Speakoff는 말하기를 채점하려면 인터넷이 필요합니다. Wi-Fi 또는 모바일 데이터를 확인하세요.", "다시 시도", "확인 중…", "연결되면 자동으로 다시 연결됩니다."],
+    ja: ["接続できません", "Speakoffでスピーキングを採点するにはインターネットが必要です。Wi-Fiまたはモバイルデータを確認してください。", "再試行", "確認中…", "接続が戻ると自動で再接続します。"],
+    zh: ["无网络连接", "Speakoff 需要联网才能为你的口语评分。请检查 Wi-Fi 或移动数据。", "重试", "正在检查…", "网络恢复后会自动重新连接。"],
+    ru: ["Нет подключения", "Speakoff нужен интернет, чтобы оценить вашу речь. Проверьте Wi-Fi или мобильные данные.", "Повторить", "Проверяем…", "Подключимся автоматически."],
+    de: ["Keine Verbindung", "Speakoff braucht Internet, um dein Sprechen zu bewerten. Prüfe WLAN oder mobile Daten.", "Erneut versuchen", "Wird geprüft…", "Wir verbinden uns automatisch neu."],
+    uz: ["Internet yo'q", "Nutqingizni baholash uchun Speakoff'ga internet kerak. Wi-Fi yoki mobil internetni tekshiring.", "Qayta urinish", "Tekshirilmoqda…", "Internet qaytsa, avtomatik ulanadi."],
+    id: ["Tidak ada koneksi", "Speakoff butuh internet untuk menilai bicaramu. Periksa Wi-Fi atau data seluler.", "Coba lagi", "Memeriksa…", "Kami akan tersambung lagi otomatis."],
+    vi: ["Không có kết nối", "Speakoff cần internet để chấm điểm phần nói của bạn. Hãy kiểm tra Wi-Fi hoặc dữ liệu di động.", "Thử lại", "Đang kiểm tra…", "Sẽ tự kết nối lại khi có mạng."],
+    hi: ["कोई कनेक्शन नहीं", "आपकी बोलने की क्षमता जाँचने के लिए Speakoff को इंटरनेट चाहिए। Wi-Fi या मोबाइल डेटा जाँचें।", "फिर से कोशिश करें", "जाँच रहे हैं…", "कनेक्शन लौटते ही अपने-आप जुड़ जाएगा।"],
+  };
+  const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+  const s = T[lang] || T.en;
+  document.documentElement.lang = T[lang] ? lang : "en";
+  [["t", 0], ["b", 1], ["r", 2], ["h", 4]].forEach(([id, i]) => { document.getElementById(id).textContent = s[i]; });
+  const btn = document.getElementById("retry"), label = document.getElementById("r");
+  let busy = false;
+  async function check(manual) {
+    if (busy) return;
+    busy = true;
+    if (manual) { btn.disabled = true; label.textContent = s[3]; }
+    try {
+      const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(SITE + "/api/version", { cache: "no-store", signal: ctrl.signal });
+      if (r.ok) { location.href = SITE; return; }
+    } catch (e) { /* still offline */ }
+    busy = false;
+    if (manual) { setTimeout(() => { btn.disabled = false; label.textContent = s[2]; }, 600); }
+  }
+  btn.onclick = () => check(true);
+  window.addEventListener("online", () => check(false));
+  setInterval(() => check(false), 8000);
+</script>
+</body>
+</html>

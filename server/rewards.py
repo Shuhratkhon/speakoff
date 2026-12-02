@@ -109,7 +109,7 @@ ACHIEVEMENTS = [
 FRAMES = [("none", None)] + [(r, ("rank", r)) for r in RANKS] + [
     ("flame", ("ach", "win_streak", 2)), ("crystal", ("ach", "high_scores", 2)),
     ("veteran", ("ach", "ranked_matches", 3)), ("streak", ("daily", 14)),
-]
+] + [(f, ("prize", f)) for f in ("g1", "g10", "g30", "n1", "n10")]      # season prizes (server/prizes.py)
 
 
 # ------------------------------------------------------------------ data
@@ -221,11 +221,12 @@ def evaluate(uid):
 def frames(uid):
     u = db.one("SELECT best_rp FROM users WHERE id=?", uid)
     have = {r["award"] for r in db.all_("SELECT award FROM user_awards WHERE user_id=? AND kind='ach'", uid)}
+    items = {r["item"] for r in db.all_("SELECT item FROM user_items WHERE user_id=?", uid)}
     out = []
     for fid, need in FRAMES:
         ok = need is None or (need[0] == "rank" and u["best_rp"] >= rank_floor(need[1])) or \
             (need[0] == "ach" and f"{need[1]}:{need[2]}" in have) or \
-            (need[0] == "daily" and credits.has_streak_frame(uid))
+            (need[0] == "daily" and credits.has_streak_frame(uid)) or             (need[0] == "prize" and f"frame_{need[1]}" in items)
         out.append({"id": fid, "unlocked": bool(ok), "need": list(need) if need else None})
     return out
 

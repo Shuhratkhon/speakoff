@@ -1,0 +1,20 @@
+{
+  "name": "speakoff-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Speakoff phone app (Capacitor): Android and iOS",
+  "scripts": {
+    "sync": "cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

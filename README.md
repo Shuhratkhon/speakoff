@@ -60,6 +60,17 @@ python server/app.py
 
 Then open **http://localhost:5000**. Email codes, Google / Apple sign-in and other settings: see `server/README.md`.
 
+## Going live (website)
+
+1. Set `SC_ENV=production` on the server. Then sign-up and reset codes are only sent by e-mail (never shown on the
+   page or written to the log), Plus / Pro cannot be switched on for free, and login cookies are HTTPS-only.
+2. Set up e-mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, see `server/mailer.py`). Without it nobody
+   can sign up with e-mail in production. Sign-up is by e-mail (or Google / Apple) only.
+3. `pip install waitress==3.0.2`, then start with `python server/serve.py` (one process only: the models and
+   background jobs live inside it).
+4. Put Caddy in front for HTTPS (`deploy/Caddyfile`): the microphone only works on HTTPS pages.
+5. Sign-in allows 5 wrong passwords per account and 20 per address in 15 minutes; 10 codes per address an hour.
+
 ## Models
 
 The trained models (`models/`, about 3.4 GB) and the training data (`data/`) are **not** in this repository

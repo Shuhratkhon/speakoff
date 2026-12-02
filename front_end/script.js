@@ -1,5 +1,7 @@
 const APP_TZ = "Asia/Seoul";            // one clock for everyone (server/clock.py)
 const BUSY = ["match", "mock", "record", "queue"];   // busy states (yellow): cannot play right now
+const MAX_UPLOAD = 95 * 1024 * 1024;       // Cloudflare (free plan) refuses requests over 100 MB
+let UP = null;
 /* Speakoff website: one page, screens switched by the address (#/home, #/record, ...).
    Talks to the Flask server (server/app.py) through /api/... */
 
@@ -35,6 +37,7 @@ const ICONS = {
   play: '<path d="M7 4.5v15l13-7.5z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -177,7 +180,7 @@ document.addEventListener("click", (e) => {
 const ROUTES = {
   welcome: viewWelcome, signup: viewSignup, verify: viewVerify, create: viewCreate, signin: viewSignin, forgot: viewForgot,
   home: viewHome, progress: viewProgress, record: viewRecord, ranked: viewRanked, profile: viewProfile,
-  result: viewResult, analysis: (id) => viewResult(id, true), plans: viewPlans, match: viewMatch, u: viewUser, friends: viewFriends, challenge: viewChallenge, leaderboard: viewLeaderboard, shop: viewShop, mock: viewMock, setup: viewSetup, privacy: viewPrivacy,
+  result: viewResult, analysis: (id) => viewResult(id, true), plans: viewPlans, match: viewMatch, u: viewUser, friends: viewFriends, challenge: viewChallenge, leaderboard: viewLeaderboard, shop: viewShop, mock: viewMock, setup: viewSetup, privacy: viewPrivacy, terms: viewTerms, mail: viewMail,
 };
 const PUBLIC = new Set(["welcome", "signup", "verify", "create", "signin", "forgot"]);
 let leaveHooks = [];
@@ -188,11 +191,11 @@ async function route() {
   const view = ROUTES[name] ? name : "home";
   if (!PUBLIC.has(view) && !S.me) return go("#/welcome");
   if (PUBLIC.has(view) && S.me) return go("#/home");
-  if (S.me && !S.me.privacy_ok && view !== "privacy") { S.next = location.hash; return go("#/privacy"); }
+  if (S.me && !S.me.privacy_ok && view !== "privacy" && view !== "terms") { S.next = location.hash; return go("#/privacy"); }
   const authScreen = PUBLIC.has(view);
   tabbar.hidden = authScreen;
   app.className = authScreen ? "auth" : "";
-  const tab = { result: "progress", analysis: "ranked", plans: "profile", match: "ranked", u: "ranked", friends: "profile", challenge: "profile", leaderboard: "ranked", shop: "home", mock: "record" }[view] || view;
+  const tab = { mail: "home", terms: "profile", result: "progress", analysis: "ranked", plans: "profile", match: "ranked", u: "ranked", friends: "profile", challenge: "profile", leaderboard: "ranked", shop: "home", mock: "record" }[view] || view;
   tabbar.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
   S.view = view;
@@ -217,7 +220,34 @@ async function refreshMe() {
       const c = guessCountry();
       if (c) { const r = await api("/api/settings", { country: c }); if (r.ok) S.me = r.user; }
     }
+    if ((S.me.prizes || []).length) showPrizes(S.me.prizes);
   }
+}
+function seasonLabel(n) { return n >= 1 ? t("season_label", { s: n }) : t("preseason"); }
+
+// season prizes: shown once, after the season ended (server/prizes.py)
+let prizesShown = false;
+function showPrizes(list) {
+  if (prizesShown) return;
+  prizesShown = true;
+  const items = [...new Set(list.flatMap((p) => p.items))];
+  const credits = list.reduce((n, p) => n + p.credits, 0);
+  const place = (p) => p.scope === "global" ? t("prize_global", { n: p.place }) : t("prize_national", { n: p.place, country: countryName(p.country) });
+  const sheet = document.createElement("div");
+  sheet.className = "sheet-wrap";
+  sheet.innerHTML = `<div class="sheet prize-sheet" role="dialog" aria-modal="true">
+    <div class="prize-burst">🏆</div>
+    <h2>${esc(t("prize_title", { s: seasonLabel(list[0].season_no) }))}</h2>
+    <div class="prize-places">${list.map((p) => `<span class="tag accent">${esc(place(p))}</span>`).join("")}</div>
+    ${items.length ? `<div class="prize-items">${items.map((it) => it.startsWith("frame_")
+      ? `<div class="prize-item">${avatarHtml({ ...S.me.card, frame: it.replace("frame_", "") }, 64)}<small>${esc(t("frame_" + it.replace("frame_", "")))}</small></div>`
+      : `<div class="prize-item">${stickerHtml(it, "big")}<small>${esc(t("emote"))}</small></div>`).join("")}</div>` : ""}
+    ${credits ? `<div class="prize-credits">${coin()} +${credits.toLocaleString()} ${esc(t("credits"))}</div>` : ""}
+    <button class="btn block" id="prizeOk">${esc(t("prize_ok"))}</button></div>`;
+  document.body.appendChild(sheet);
+  fillIcons(sheet);
+  sfx("rankup");
+  sheet.querySelector("#prizeOk").onclick = async () => { sheet.remove(); await api("/api/prizes/seen", {}); refreshMe(); };
 }
 
 // ------------------------------------------------------------------ sign up / sign in
@@ -518,9 +548,8 @@ async function viewHome() {
   S.usage = data.usage;
   if (data.calendar) S.me.credits = data.calendar.credits;
   const u = data.usage, last = data.last;
-  const today = new Date().toLocaleDateString(S.lang === "zh" ? "zh-CN" : S.lang, { weekday: "long", month: "long", day: "numeric", timeZone: APP_TZ });
   render(`
-    <div class="page-head"><div><div class="date">${esc(today)}</div><h1>${esc(t("hello", { name: S.me.username }))}</h1></div>
+    <div class="page-head"><div><h1>${esc(t("hello", { name: S.me.username }))}</h1></div>
       <a href="#/profile">${avatarHtml(S.me.card, 48)}</a></div>
     <div class="stack">
       <div class="hero cal" id="cal">${calendarHtml(data.calendar)}</div>
@@ -539,14 +568,17 @@ async function viewHome() {
         <p style="margin-top:10px">${usageLine(u)}</p>
         ${u.plan === "free" ? `<a class="btn small" href="#/plans" style="margin-top:12px">${icon("spark")} ${esc(t("upgrade"))}</a>` : ""}
       </div>
-      <div class="card ${last ? "tap" : ""}" ${last ? `onclick="location.hash='#/result/${last.id}'"` : ""}>
-        <div class="card-title">${esc(t("last_result"))}</div>
-        ${last ? `<div class="row">${ring(last.overall, 64)}<div>${levelHtml(last.cefr, 26)}
-          <div class="muted small">IELTS ${esc(last.ielts)} · ${esc(fmtDate(last.created, true))}</div></div></div>`
-          : `<p class="muted">${esc(t("no_results"))}</p>`}
-      </div>
+      <div class="card mailbox" id="homeMail"><div class="row between"><div class="card-title" style="margin:0">${icon("mail")} ${esc(t("mailbox"))}</div>
+        <a class="small" href="#/mail">${esc(t("see_all"))}</a></div><div id="homeMailList" class="mail-list"><div class="spinner sm"></div></div></div>
     </div>`);
   centreToday();
+  api("/api/mail").then((d) => {
+    const box = document.getElementById("homeMailList");
+    if (!box || !d.mail) return;
+    box.innerHTML = d.mail.length ? d.mail.slice(0, 3).map(mailRow).join("") : `<p class="muted small">${esc(t("mail_empty"))}</p>`;
+    fillIcons(box);
+    bindMailRows(box);
+  });
 }
 
 function calendarHtml(c) {
@@ -692,6 +724,7 @@ async function viewRecord(arg) {
       <div class="error center" id="err"></div>
     </div>`);
   bindLangSwitch(() => viewRecord(arg));
+  upPaint();                                   // an upload still running from before
   $$("#modeSeg button").forEach((b) => b.onclick = () => {
     if (rec.recorder) return;
     rec.mode = b.dataset.mode;
@@ -715,8 +748,8 @@ async function viewRecord(arg) {
     const video = rec.mode === "video";
     try {
       rec.stream = await navigator.mediaDevices.getUserMedia(video
-        ? { audio: { echoCancellation: true, noiseSuppression: true }, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } }
-        : { audio: { echoCancellation: true, noiseSuppression: true } });
+        ? { audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true }, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } }
+        : { audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
     } catch (e) { $("#err").textContent = t("mic_denied"); return; }
     if (video) { const pv = $("#preview"); pv.srcObject = rec.stream; pv.hidden = false; pv.play().catch(() => {}); }
     rec.mime = pickMime(video);
@@ -773,33 +806,57 @@ async function viewRecord(arg) {
 
   function send(blob, name) {
     $("#err").textContent = "";
+    if (UP) { upPaint(); return; }                           // one upload at a time (it keeps going if you leave)
+    if (blob.size > MAX_UPLOAD) { $("#err").textContent = t("file_too_big", { mb: Math.round(MAX_UPLOAD / 1048576) }); return; }
     const fd = new FormData();
     fd.append("file", blob, name);
     fd.append("mode", rec.mode);
     fd.append("sections", [...rec.sections].join(","));
     if (daily) fd.append("daily", "1");
-    $("#sendBox").hidden = false;
-    $$("#send, #again").forEach((b) => b.disabled = true);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/recordings");
-    xhr.setRequestHeader("X-SC", "1");
-    xhr.upload.onprogress = (e) => {
-      if (!e.lengthComputable) return;
-      const pct = Math.round(100 * e.loaded / e.total);
-      $("#upBar").style.width = pct + "%";
-      $("#upText").textContent = t("uploading", { pct });
-    };
-    xhr.onload = () => {
-      let res = {};
-      try { res = JSON.parse(xhr.responseText); } catch (e) { /* not JSON */ }
-      if (res.ok) { go(`#/result/${res.id}`); return; }
-      $("#sendBox").hidden = true;
-      $$("#send, #again").forEach((b) => b.disabled = false);
-      $("#err").textContent = errText(res);
-    };
-    xhr.onerror = () => { $("#sendBox").hidden = true; $$("#send, #again").forEach((b) => b.disabled = false); $("#err").textContent = t("err_network"); };
-    xhr.send(fd);
+    startUpload(fd);
   }
+}
+
+// One upload at a time, kept outside the Record screen (user, 2026-12-03): leaving Record and coming back shows
+// the same upload instead of losing it, and a second file cannot interleave with the first.
+function upPaint() {
+  const box = document.getElementById("sendBox");
+  if (!box) return;
+  box.hidden = !UP;
+  document.querySelectorAll("#send, #again").forEach((b) => b.disabled = !!UP);
+  const drop = document.getElementById("drop");
+  if (drop) drop.classList.toggle("busy", !!UP);
+  if (!UP) return;
+  document.getElementById("upBar").style.width = UP.pct + "%";
+  document.getElementById("upText").textContent = UP.pct >= 100 ? t("upload_processing") : t("uploading", { pct: UP.pct });
+}
+function startUpload(fd) {
+  const xhr = new XMLHttpRequest();
+  UP = { xhr, pct: 0 };
+  upPaint();
+  xhr.open("POST", "/api/recordings");
+  xhr.setRequestHeader("X-SC", "1");
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable && UP) { UP.pct = Math.round(100 * e.loaded / e.total); upPaint(); } };
+  const fail = (key, params) => {
+    UP = null; upPaint();
+    const er = document.getElementById("err");
+    if (er && document.getElementById("sendBox")) er.textContent = t(key, params); else toast(t(key, params));
+  };
+  xhr.onload = () => {
+    let res = {};
+    try { res = JSON.parse(xhr.responseText); } catch (e) { /* not JSON: a proxy page */ }
+    if (res.ok) {
+      UP = null;
+      if (document.getElementById("sendBox")) go(`#/result/${res.id}`);      // still on Record: open the result
+      else { toast(t("upload_done")); upPaint(); }                           // elsewhere: it shows in History
+      return;
+    }
+    if (xhr.status === 413) return fail("file_too_big", { mb: Math.round(MAX_UPLOAD / 1048576) });
+    if (res.error) return fail(res.error, res.params);
+    fail(xhr.status ? "err_server" : "err_network");
+  };
+  xhr.onerror = () => fail("err_network");
+  xhr.send(fd);
 }
 
 // ------------------------------------------------------------------ result
@@ -1233,14 +1290,19 @@ function avatarHtml(c, size = 72) {
 }
 // cosmetics (server/cosmetics.py): name styles, entrance effects, victory stickers
 const STICKERS = { gg: "GG", fire: "🔥", cool: "😎", crown: "👑", rocket: "🚀", target: "🎯", trophy: "🏆",
-  clap: "👏", hundred: "💯", diamond: "💎", mic: "🎤", goat: "🐐", wave: "👋", thumbs: "👍", native: `<span class="st-emo">😌</span><span class="st-word">Native</span>`, shush: "🤫" };
+  clap: "👏", hundred: "💯", diamond: "💎", mic: "🎤", goat: "🐐", wave: "👋", thumbs: "👍", native: `<span class="st-emo">😌</span><span class="st-word">Native</span>`, shush: "🤫",
+  // season prizes (server/prizes.py): never sold
+  g1: `<span class="st-emo">🏆</span><span class="st-word w-g1">World #1</span>`, g10: `<span class="st-emo">🌍</span><span class="st-word w-g10">World Top 10</span>`,
+  g30: `<span class="st-emo">🌐</span><span class="st-word w-g30">World Top 30</span>`, n1: `<span class="st-emo">🥇</span><span class="st-word w-n1">National #1</span>`,
+  n10: `<span class="st-emo">🏅</span><span class="st-word w-n10">National Top 10</span>` };
+const WORD_STICKERS = ["native", "g1", "g10", "g30", "n1", "n10"];
 function nameHtml(c, name) {
   const st = (c && c.name_style || "").replace("name_", "");
   return `<span class="uname ${st ? "nm-" + esc(st) : ""}">${esc(name ?? c.username)}</span>`;
 }
 function stickerHtml(id, cls = "") {
   const k = (id || "").replace("sticker_", "");
-  return k ? `<span class="sticker st-${esc(k)} ${cls}">${STICKERS[k] || ""}</span>` : "";
+  return k ? `<span class="sticker st-${esc(k)} ${WORD_STICKERS.includes(k) ? "st-native" : ""} ${cls}">${STICKERS[k] || ""}</span>` : "";
 }
 function entranceFx(id) {
   const k = (id || "").replace("enter_", "");
@@ -1270,7 +1332,7 @@ async function viewRanked() {
   const pct = r.next ? Math.round(100 * (r.rp - r.floor) / (r.next - r.floor)) : 100;
   const nextName = r.next ? rankLabel(nextDivision(r)) : null;
   render(`
-    <div class="page-head"><h1>${esc(t("ranked_title"))}</h1><span class="tag accent">${esc(t("season_label", { s: d.season_no }))}</span></div>
+    <div class="page-head"><h1>${esc(t("ranked_title"))}</h1><span class="tag accent">${esc(seasonLabel(d.season_no))}</span></div>
     <div class="stack">
       <div class="rank-hero" style="--c:${RANK_COLOR[r.rank]}">
         <a class="iconbtn round lb-btn" href="#/leaderboard" aria-label="${esc(t("leaderboard"))}" title="${esc(t("leaderboard"))}">${icon("podium")}</a>
@@ -1339,7 +1401,7 @@ async function viewLeaderboard() {
   const meRow = d.me_place ? `<div class="board-row me"><span class="pos">${d.me_place}</span>${avatarHtml(d.me, 40)}
     <span class="nm">${d.country ? flag(d.country) + " " : ""}${nameHtml(d.me, S.me.username)}</span>${emblem(d.me.rank, 22)}<span class="muted small">${d.me.rank.rp}</span></div>` : "";
   render(`
-    <div class="page-head">${backBtn("#/ranked")}<span class="tag accent">${esc(t("season_label", { s: d.season_no }))}</span></div>
+    <div class="page-head">${backBtn("#/ranked")}<span class="tag accent">${esc(seasonLabel(d.season_no))}</span></div>
     <h1 style="margin-bottom:16px">${esc(t("leaderboard"))}</h1>
     <div class="stack">
       <div class="seg" id="lbSeg"><button data-v="national" class="${lbScope === "national" ? "on" : ""}">${d.country ? flag(d.country) : "🏳️"} ${esc(d.country ? countryName(d.country) : t("lb_national"))}</button>
@@ -1379,7 +1441,7 @@ function rkStop(all) {
 async function rkMic() {
   if (rk.stream && rk.stream.getTracks().some((x) => x.readyState === "live")) return true;
   try {
-    rk.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    rk.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
     return true;
   } catch (e) { return false; }
 }
@@ -1769,13 +1831,23 @@ async function viewUser(name) {
           <div class="prank">${emblem(c.rank, 20)}<span>${esc(rankLabel(c.rank))} · ${c.rank.rp} ${esc(t("rp"))}</span></div>
           <div class="skills-row">${skillChips(c.skills)}</div></div>
       </div>
-      ${d.me ? "" : `<div class="row" id="relBtns">${relationButtons(c.username, d.relation)}</div>`}
+      ${d.me ? "" : `<div class="row" id="relBtns">${d.blocked ? "" : relationButtons(c.username, d.relation)}
+        <button class="btn small ghost" id="blockBtn">${icon("lock")} ${esc(t(d.blocked ? "unblock" : "block"))}</button></div>`}
       <div class="seg" id="uTabs"><button data-t="stats" class="${uTab === "stats" ? "on" : ""}">${esc(t("tab_stats"))}</button>
         <button data-t="skills" class="${uTab === "skills" ? "on" : ""}">${esc(t("tab_skills"))} · ${d.skills_earned}</button>
         <button data-t="achs" class="${uTab === "achs" ? "on" : ""}">${esc(t("tab_achievements"))}</button></div>
       <div id="utab"></div>
     </div>`);
   bindFriendButtons(app, () => viewUser(name));
+  const bb = document.getElementById("blockBtn");
+  if (bb) bb.onclick = async () => {
+    if (!d.blocked && bb.dataset.confirm !== "1") { bb.dataset.confirm = "1"; bb.textContent = t("block_confirm"); return; }
+    bb.disabled = true;
+    const r = await api(`/api/users/${encodeURIComponent(c.username)}/${d.blocked ? "unblock" : "block"}`, {});
+    if (!r.ok) { toast(errText(r)); bb.disabled = false; return; }
+    toast(t(d.blocked ? "unblocked" : "blocked_done"));
+    viewUser(name);
+  };
   let season = "current", stats = d.stats;
   const box = $("#utab");
   const draw = () => {
@@ -1898,9 +1970,28 @@ const seenChallenges = new Set();
 // ------------------------------------------------------------------ notifications
 // Website version: the browser's notifications (they show while Speakoff is open in a background tab).
 // The phone apps will send the same two through push notifications (Firebase / Apple) when they are built.
-function notifyOn() { return store("sc-notify") === "on" && "Notification" in window && Notification.permission === "granted"; }
+// Phone app (Capacitor): the phone's own notifications (user, 2026-12-03: "This browser can't show notifications").
+// A daily reminder is scheduled on the phone itself; other alerts show while the app runs in the background.
+const LN = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
+  ? (window.Capacitor.Plugins || {}).LocalNotifications : null;
+if (LN) LN.addListener("localNotificationActionPerformed", (e) => { const h = e.notification && e.notification.extra && e.notification.extra.hash; if (h) go(h); });
+async function appNotifications(on) {
+  if (!LN) return false;
+  if (on) {
+    const p = await LN.requestPermissions();
+    if (p.display !== "granted") return false;
+    await LN.cancel({ notifications: [{ id: 1 }] }).catch(() => {});
+    await LN.schedule({ notifications: [{ id: 1, title: "Speakoff", body: t("notif_daily"), extra: { hash: "#/home" },
+      schedule: { on: { hour: 20, minute: 0 }, allowWhileIdle: true } }] });
+    return true;
+  }
+  await LN.cancel({ notifications: [{ id: 1 }] }).catch(() => {});
+  return true;
+}
+function notifyOn() { return store("sc-notify") === "on" && (LN ? true : "Notification" in window && Notification.permission === "granted"); }
 function notify(title, body, hash) {
   if (!notifyOn() || (!document.hidden && document.hasFocus())) return;      // the app is in front: the banner is enough
+  if (LN) { LN.schedule({ notifications: [{ id: Math.floor(Math.random() * 1e9) + 2, title, body, extra: { hash } }] }).catch(() => {}); return; }
   try {
     const n = new Notification(title, { body, icon: "/icon.svg", tag: hash || title });
     n.onclick = () => { window.focus(); if (hash) go(hash); n.close(); };
@@ -2053,7 +2144,7 @@ async function openLook() {
   const sheet = document.createElement("div");
   sheet.className = "sheet-wrap";
   const frameName = (f) => f.id === "none" ? t("frame_none") : RANK_COLOR[f.id] ? t("rank_" + f.id) : t("frame_" + f.id);
-  const frameNeed = (f) => !f.need ? "" : f.need[0] === "daily" ? t("frame_need_streak", { n: f.need[1] }) : f.need[0] === "rank" ? t("goal_reach", { rank: t("rank_" + f.need[1]) })
+  const frameNeed = (f) => !f.need ? "" : f.need[0] === "prize" ? t("frame_need_prize") : f.need[0] === "daily" ? t("frame_need_streak", { n: f.need[1] }) : f.need[0] === "rank" ? t("goal_reach", { rank: t("rank_" + f.need[1]) })
     : `${t("ac_" + f.need[1])} ${achTierLabel(f.need[1], (d.achs.find((a) => a.id === f.need[1]) || { tiers: [0, 0, 0] }).tiers[f.need[2] - 1])}`;
   const draw = () => {
     const c = S.me.card;
@@ -2165,6 +2256,7 @@ function settingsHtml() {
         </form></div></details>
 
       <a class="card row between" href="#/privacy" style="color:inherit"><b>${esc(t("privacy_title"))}</b>${icon("back")}</a>
+      <a class="card row between" href="#/terms" style="color:inherit"><b>${esc(t("terms_title"))}</b>${icon("back")}</a>
       <div class="stack">
         <button class="btn block outline" id="signOut">${esc(t("sign_out"))}</button>
         <details class="acc"><summary style="color:var(--bad)">${esc(t("delete_account"))}</summary><div class="acc-body stack">
@@ -2217,6 +2309,11 @@ function bindSettings() {
     viewProfile();
   });
   $$("#notifySeg button").forEach((b) => b.onclick = async () => {
+    if (LN) {                                                    // phone app: the phone's notifications
+      const ok = await appNotifications(b.dataset.v === "on");
+      if (!ok) { toast(t("notif_blocked_app")); viewProfile(); return; }
+      store("sc-notify", b.dataset.v); toast(t("saved")); viewProfile(); return;
+    }
     if (b.dataset.v === "on") {
       if (!("Notification" in window)) { toast(t("notif_unsupported")); return; }
       const p = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
@@ -2314,6 +2411,58 @@ const LEARN = [["en", "🇬🇧", "English", true], ["ko", "🇰🇷", "한국�
   ["de", "🇩🇪", "Deutsch", true], ["ja", "🇯🇵", "日本語", true]];
 // mock-test texts: "mock_title" (IELTS) or "mock_title_ko" / "_es" / "_de" / "_ja" (TOPIK, DELE, Goethe, JLPT)
 const mockKey = (k, lang) => (lang && lang !== "en" ? `${k}_${lang}` : k);
+// ------------------------------------------------------------------ mailbox (server/mail.py)
+const MAIL_ICON = { plan: "spark", item: "bag", block: "lock", prize: "trophy", support: "mail", gift: "bag" };
+function mailText(m) {
+  const p = m.params || {};
+  if (m.kind === "support" || m.kind === "gift") return [m.title || t("mail_support_title"), m.body || ""];
+  if (m.kind === "plan") return [t("mail_plan_title", { plan: planName(p.plan) }), t("mail_plan_body", { plan: planName(p.plan), date: p.renews ? fmtDate(p.renews) : "" })];
+  if (m.kind === "item") return [t("mail_item_title"), p.shop ? t("shop_" + p.item) : t("mail_item_body")];
+  if (m.kind === "block") return [t("mail_block_title", { name: p.name }), t("mail_block_body", { name: p.name })];
+  if (m.kind === "prize") return [t("mail_prize_title", { s: seasonLabel(p.season_no) }),
+    t(p.scope === "global" ? "prize_global" : "prize_national", { n: p.place, country: p.country ? countryName(p.country) : "" })
+    + (p.credits ? ` · +${p.credits.toLocaleString()} ${t("credits")}` : "")];
+  return [m.kind, ""];
+}
+function mailRow(m) {
+  const [title, body] = mailText(m);
+  const gift = m.credits ? `<span class="tag accent">${coin()} +${m.credits}</span>` : m.item ? `<span class="tag accent">${icon("bag")}</span>` : "";
+  const extra = m.kind === "item" && m.params && m.params.item && m.params.item.startsWith("sticker_") ? stickerHtml(m.params.item) : "";
+  return `<div class="mail-row ${m.read ? "" : "unread"}" data-mail="${m.id}">
+    <span class="mail-ic">${icon(MAIL_ICON[m.kind] || "mail")}</span>
+    <div class="mail-main"><div class="row between"><b>${esc(title)}</b><span class="muted small">${esc(fmtDate(m.created * 1000, true))}</span></div>
+      <div class="mail-body muted small">${esc(body)} ${extra}</div></div>${gift}</div>`;
+}
+function bindMailRows(root) {
+  root.querySelectorAll(".mail-row").forEach((r) => r.onclick = async () => {
+    r.classList.toggle("open");
+    if (r.classList.contains("unread")) { r.classList.remove("unread"); const d = await api("/api/mail/read", { ids: [Number(r.dataset.mail)] }); if (S.me) S.me.mail_unread = d.unread; }
+  });
+}
+async function viewMail() {
+  render(`<div class="splash"><div class="spinner"></div></div>`);
+  const d = await api("/api/mail");
+  if (!d.mail) return;
+  render(`<div class="page-head">${backBtn("#/home")}${d.unread ? `<button class="btn small ghost" id="mailAll">${esc(t("mark_all_read"))}</button>` : ""}</div>
+    <h1 style="margin-bottom:16px">${esc(t("mailbox"))}</h1>
+    <div class="card mail-list">${d.mail.length ? d.mail.map(mailRow).join("") : `<p class="muted">${esc(t("mail_empty"))}</p>`}</div>`);
+  fillIcons(app);
+  bindMailRows(app);
+  const all = document.getElementById("mailAll");
+  if (all) all.onclick = async () => { await api("/api/mail/read", {}); viewMail(); };
+}
+
+// Terms of Service inside the app, with a Back button (it used to open in a new browser tab)
+async function viewTerms() {
+  render(`<div class="splash"><div class="spinner"></div></div>`);
+  let body;
+  try {
+    const html = await (await fetch("/terms", { credentials: "same-origin" })).text();
+    body = new DOMParser().parseFromString(html, "text/html").querySelector("#policy").innerHTML;
+  } catch (e) { body = `<p class="error">${esc(t("err_network"))}</p>`; }
+  render(`<div class="page-head"><button class="back" onclick="history.length > 1 ? history.back() : (location.hash='#/profile')">${icon("back")}${esc(t("back"))}</button></div>
+    <div class="privacy-page"><div class="card policy">${body}</div></div>`);
+}
 async function viewPrivacy() {
   const agree = !S.me.privacy_ok;
   tabbar.hidden = agree;
@@ -2341,6 +2490,7 @@ async function viewPrivacy() {
           <p class="muted small">${esc(t("voice_required"))}</p>
           <label class="row agree-row"><input type="checkbox" id="pvVoice"><span>${esc(t("voice_agree"))}</span></label></div>
         <label class="row agree-row"><input type="checkbox" id="pvAge"><span>${esc(t("privacy_age"))}</span></label>
+        <p class="muted small center">${esc(t("terms_note"))} <a href="#/terms">${esc(t("terms_title"))}</a></p>
         <button class="btn block big" id="pvGo" disabled>${esc(t("privacy_agree"))}</button>
         <button class="btn block outline" id="pvNo">${esc(t("privacy_decline"))}</button>` : ""}
     </div>`);
@@ -2465,6 +2615,7 @@ async function viewCosmetics() {
           ${it.worn ? `<button class="btn small block ghost" data-off="${it.kind}">${icon("check")} ${esc(t("equipped"))}</button>`
             : it.owned ? `<button class="btn small block outline" data-wear="${it.id}">${esc(t("equip"))}</button>`
             : it.plan ? `<a class="btn small block outline" href="#/plans">${esc(t("get_plan", { plan: planName(it.plan) }))}</a>`
+            : it.prize ? `<div class="btn small block ghost cos-reward">${icon("trophy")} ${esc(t("season_prize"))}</div>`
             : it.reward_day ? `<div class="btn small block ghost cos-reward">${icon("calendar")} ${esc(t("day_n", { n: it.reward_day }))}</div>`
             : `<button class="btn small block" data-cbuy="${it.id}" ${d.credits >= it.price ? "" : "disabled"}>${coin()} ${it.price}</button>`}
         </div>`).join("")}
@@ -2516,7 +2667,7 @@ async function viewMock() {
   if (!go1) return;
   go1.onclick = async () => {
     try {
-      mk.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      mk.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
     } catch (e) { toast(t("mic_denied")); return; }
     mk.blobs = [];
     mockQuestions(T, 1);
