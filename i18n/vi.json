@@ -89,6 +89,8 @@
   "analyse": "Phân tích",
   "or_upload": "Tải tệp lên",
   "file_too_big": "Tệp quá lớn (tối đa {mb} MB). Hãy tải lên chỉ âm thanh, hoặc video ngắn hơn.",
+  "analysing_wait": "Câu trả lời trước vẫn đang được phân tích. Hãy tải câu tiếp theo khi xong.",
+  "file_unreadable": "Không mở được tệp này trên điện thoại. Hãy lưu vào bộ nhớ máy trước rồi tải lên lại.",
   "upload_done": "Đã tải lên. Kết quả đang được phân tích và sẽ hiện trong Lịch sử.",
   "upload_processing": "Đã tải xong. Đang phân tích…",
   "err_server": "Máy chủ gặp sự cố. Vui lòng thử lại.",

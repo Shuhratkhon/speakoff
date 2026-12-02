@@ -185,7 +185,9 @@ const ROUTES = {
 const PUBLIC = new Set(["welcome", "signup", "verify", "create", "signin", "forgot"]);
 let leaveHooks = [];
 
+let navDepth = 0;                       // screens opened in this visit: Back can return to the previous one
 async function route() {
+  navDepth++;
   leaveHooks.forEach((f) => f()); leaveHooks = [];
   const [name, arg] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
   const view = ROUTES[name] ? name : "home";
@@ -267,6 +269,9 @@ function bindAuthTop() {
   if (tb) tb.onclick = () => { setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); route(); };
 }
 function backBtn(hash) { return `<button class="back" onclick="location.hash='${hash}'">${icon("back")}${esc(t("back"))}</button>`; }
+// Back to the screen you came from (leaderboard, friends, a match ...); the fallback when the profile was opened directly
+function goBack(fallback) { if (navDepth > 1) history.back(); else location.hash = fallback; }
+function backBtnPrev(fallback) { return `<button class="back" onclick="goBack('${fallback}')">${icon("back")}${esc(t("back"))}</button>`; }
 
 function viewWelcome() {
   render(`
@@ -666,6 +671,11 @@ function extFor(mime) { return mime.includes("mp4") ? "mp4" : mime.includes("ogg
 async function viewRecord(arg) {
   const daily = arg === "daily";
   await refreshMe();
+  if (UP) { /* an upload still running: the normal screen shows its progress */ }
+  else {
+    const pend = await api("/api/recordings/pending");
+    if (pend.id) return recordAnalysing(pend.id);          // Record stays on "Analysing" until that result is done
+  }
   const u = S.usage;
   const max = daily ? 70 : u.max_s;
   let question = null;
@@ -719,7 +729,7 @@ async function viewRecord(arg) {
         <div id="after" class="stack" style="width:100%" hidden></div>
       </div>
       <label class="drop" id="drop">${icon("upload")} <b>${esc(t("or_upload"))}</b><div class="hint">${esc(t("upload_hint", { max: mmss(max) }))}</div>
-        <input type="file" id="file" accept="audio/*,video/*" hidden></label>
+        <input type="file" id="file" accept="audio/*,video/*,.ogg,.oga,.opus,.m4a,.aac,.amr,.3gp,.3gpp,.wav,.mp3,.flac,.wma,.aiff,.mp4,.mov,.mkv,.webm,.avi" hidden></label>
       <div id="sendBox" class="stack" hidden><div class="progress-line"><i id="upBar"></i></div><p class="muted small center" id="upText"></p></div>
       <div class="error center" id="err"></div>
     </div>`);
@@ -804,13 +814,21 @@ async function viewRecord(arg) {
     send(f, f.name);
   };
 
-  function send(blob, name) {
+  async function send(blob, name) {
     $("#err").textContent = "";
     if (UP) { upPaint(); return; }                           // one upload at a time (it keeps going if you leave)
     if (blob.size > MAX_UPLOAD) { $("#err").textContent = t("file_too_big", { mb: Math.round(MAX_UPLOAD / 1048576) }); return; }
+    // read the whole file first: on Android a picked file is often only a link into another app's storage, and the
+    // web view then fails mid-upload with a "network error" (user, 2026-12-03); a copy in memory always uploads
+    try { blob = new Blob([await blob.arrayBuffer()], { type: blob.type || "" }); }
+    catch (e) { clientLog("upload_read", `${name} ${blob.size} ${blob.type} ${e && e.message}`); $("#err").textContent = t("file_unreadable"); return; }
     const fd = new FormData();
-    fd.append("file", blob, name);
-    fd.append("mode", rec.mode);
+    // always send a real file name + type: some phone file pickers give an empty name, and then the file
+    // does not arrive as a file at all (user, 2026-12-03: a 292 KB .ogg was refused)
+    const type = blob.type || (/\.(mp4|mov|mkv|3gp|webm)$/i.test(name || "") ? "video/mp4" : "audio/ogg");
+    const safe = name && /\.[a-z0-9]{2,5}$/i.test(name) ? name : `upload.${extFor(type)}`;
+    fd.append("file", blob.type ? blob : new Blob([blob], { type }), safe);
+    fd.append("mode", rec.mode === "video" ? "video" : "audio");
     fd.append("sections", [...rec.sections].join(","));
     if (daily) fd.append("daily", "1");
     startUpload(fd);
@@ -819,6 +837,7 @@ async function viewRecord(arg) {
 
 // One upload at a time, kept outside the Record screen (user, 2026-12-03): leaving Record and coming back shows
 // the same upload instead of losing it, and a second file cannot interleave with the first.
+function clientLog(what, detail) { try { api("/api/client-log", { what, detail }); } catch (e) { /* best effort */ } }
 function upPaint() {
   const box = document.getElementById("sendBox");
   if (!box) return;
@@ -847,16 +866,36 @@ function startUpload(fd) {
     try { res = JSON.parse(xhr.responseText); } catch (e) { /* not JSON: a proxy page */ }
     if (res.ok) {
       UP = null;
-      if (document.getElementById("sendBox")) go(`#/result/${res.id}`);      // still on Record: open the result
-      else { toast(t("upload_done")); upPaint(); }                           // elsewhere: it shows in History
+      if (document.getElementById("sendBox")) recordAnalysing(res.id);      // still on Record: "Analysing" right here
+      else { toast(t("upload_done")); upPaint(); }                           // elsewhere: Record shows it when you go back
       return;
     }
     if (xhr.status === 413) return fail("file_too_big", { mb: Math.round(MAX_UPLOAD / 1048576) });
-    if (res.error) return fail(res.error, res.params);
+    if (res.error) { clientLog("upload_refused", `${xhr.status} ${res.error}`); return fail(res.error, res.params); }
+    clientLog("upload_http", `status ${xhr.status} ${xhr.responseText.slice(0, 120)}`);
     fail(xhr.status ? "err_server" : "err_network");
   };
-  xhr.onerror = () => fail("err_network");
+  xhr.onerror = () => { clientLog("upload_network", `status ${xhr.status} online ${navigator.onLine}`); fail("err_network"); };
   xhr.send(fd);
+}
+
+// Record covered by "Analysing" while one answer is being scored (user, 2026-12-03): other tabs stay free, and no
+// second upload starts; when it is done, the result opens (if you are still on Record).
+function recordAnalysing(id) {
+  render(`
+    <div class="card analysing">
+      <div class="spinner"></div>
+      <h2>${esc(t("analysing"))}</h2>
+      <p class="muted" style="margin-top:8px">${esc(t("analysing_sub"))}</p>
+      <p class="muted small" style="margin-top:14px" id="elapsed"></p>
+    </div>`);
+  const started = Date.now();
+  const tick = setInterval(() => { const el = document.getElementById("elapsed"); if (el) el.textContent = mmss((Date.now() - started) / 1000); }, 1000);
+  const poll = setInterval(async () => {
+    const x = await api(`/api/recordings/${id}`);
+    if (x.status && x.status !== "queued" && x.status !== "running") { clearInterval(poll); clearInterval(tick); go(`#/result/${id}`); }
+  }, 3000);
+  leaveHooks.push(() => { clearInterval(poll); clearInterval(tick); });
 }
 
 // ------------------------------------------------------------------ result
@@ -1192,74 +1231,25 @@ function emBanner(id, c, text) {
     <text x="60" y="${y + 3.5}" text-anchor="middle" font-size="${big ? 14 : 16}" font-weight="800" font-family="'Segoe UI', system-ui, -apple-system, Roboto, sans-serif"
       fill="#FFFFFF" stroke="${shade(c, -.8)}" stroke-width="2" paint-order="stroke">${text}</text>`;
 }
-// Recent matches: laurel hexagon emblems (user, 2026-12-01). Win = green hexagon with laurels and a double up-chevron,
-// loss = red hexagon with a down-chevron and a few cracks, draw = amber hexagon with "=".
+// Recent matches: two-tone glossy hexagons (user, 2026-12-03): win = double up chevron, loss = down chevron,
+// draw = "=". No animation except a white shine sweeping across, like the "Find match" button.
 let resN = 0;
-const RES_EM = {
-  win: { rim: ["#2FBF8E", "#0A5C46"], face: ["#43D3A0", "#128A64"], line: "#06402F" },
-  loss: { rim: ["#F06A6A", "#7A1B1B"], face: ["#F47C7C", "#C33535"], line: "#5A1010" },
-  draw: { rim: ["#F7B955", "#7A4A08"], face: ["#FBC86A", "#C98314"], line: "#5A3604" },
-  none: { rim: ["#B9B8B1", "#5F5E5A"], face: ["#CFCEC7", "#8C8B85"], line: "#444441" },
-};
+const RES_EM = { win: ["#2FD49B", "#0E8C63", "#7CF2C6"], loss: ["#F26B76", "#B92B38", "#FFB0B7"],
+                 draw: ["#F8BE4A", "#C2800C", "#FFE29E"], none: ["#B4B6BD", "#6C707E", "#E3E5EA"] };
 function resultEmblem(result, size = 50) {
-  const k = RES_EM[result] ? result : "none", c = RES_EM[k], id = `rs${++resN}`;
-  const hex = (r) => [-90, -30, 30, 90, 150, 210].map((a) => { const t = a * Math.PI / 180; return `${(38 + r * Math.cos(t)).toFixed(1)},${(35 + r * Math.sin(t)).toFixed(1)}`; }).join(" ");
-  // laurels: two thin curved twigs along the lower sides, pointed leaves in pairs that get smaller toward the tip
-  const twig = (mirror) => {
-    const X = (x) => (mirror ? 76 - x : x);
-    const P = [[32, 64], [11, 59], [13, 23]];                // close along the lower sides, over the rim
-    const at = (u) => { const v = 1 - u;
-      return [v * v * P[0][0] + 2 * v * u * P[1][0] + u * u * P[2][0], v * v * P[0][1] + 2 * v * u * P[1][1] + u * u * P[2][1]]; };
-    const leaf = (u, out) => {
-      const [x, y] = at(u), [x2, y2] = at(Math.min(1, u + .02));
-      const ang = Math.atan2(y2 - y, x2 - x) * 180 / Math.PI + (out ? -38 : 38);
-      const L = 6.4 - 3.2 * u, W = L * .42;                   // smaller toward the tip
-      const a2 = mirror ? 180 - ang : ang;
-      return `<path d="M0 0 C${(L * .35).toFixed(1)} ${(-W).toFixed(1)} ${(L * .8).toFixed(1)} ${(-W * .7).toFixed(1)} ${L.toFixed(1)} 0 C${(L * .8).toFixed(1)} ${(W * .7).toFixed(1)} ${(L * .35).toFixed(1)} ${W.toFixed(1)} 0 0Z"
-        transform="translate(${X(x).toFixed(1)} ${y.toFixed(1)}) rotate(${a2.toFixed(1)})" fill="url(#${id}l)" stroke="#2F5A0C" stroke-width=".45"/>`;
-    };
-    const stem = `<path d="M${X(P[0][0])} ${P[0][1]} Q${X(P[1][0])} ${P[1][1]} ${X(P[2][0])} ${P[2][1]}" fill="none" stroke="#4E7A1A" stroke-width="1.1" stroke-linecap="round"/>`;
-    return stem + [.14, .3, .46, .62, .78].map((u) => leaf(u, true) + leaf(u + .06, false)).join("") + leaf(.96, true);
-  };
-  const laurel = k === "win" ? twig(false) + twig(true) : "";
-  const mark = {
-    win: `<path d="M28 36 L38 26 L48 36 M28 45 L38 35 L48 45" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    loss: `<path d="M28 31 L38 41 L48 31" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    draw: `<path d="M28 31 H48 M28 40 H48" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
-    none: `<path d="M29 35 H47" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/>`,
-  }[k];
-  // loss: one real-looking crack from the top-right corner: a jagged split that is wide at the corner and thins out,
-  // with a light edge along one side (the broken lip catching light) and two hairline branches
-  const crack = () => {
-    const pts = [[64, 20], [59.5, 22.6], [57.6, 26.2], [54.2, 28.4], [52.9, 32.6], [49.4, 35], [50.2, 38.9], [46.6, 42.3], [45.2, 46.8], [41.8, 50.6]];
-    const L = [], R = [], Hi = [];
-    pts.forEach(([x, y], i) => {
-      const [px, py] = pts[Math.max(0, i - 1)], [nx, ny] = pts[Math.min(pts.length - 1, i + 1)];
-      let dx = nx - px, dy = ny - py; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-      const w = 1.7 * (1 - i / (pts.length - 1)) + .15;      // wide at the corner, thin at the end
-      L.push(`${(x - dy * w).toFixed(2)},${(y + dx * w).toFixed(2)}`);
-      R.unshift(`${(x + dy * w).toFixed(2)},${(y - dx * w).toFixed(2)}`);
-      Hi.push(`${(x + dy * (w + .75)).toFixed(2)},${(y - dx * (w + .75)).toFixed(2)}`);
-    });
-    return `<g class="res-ck"><polygon points="${L.concat(R).join(" ")}" fill="${c.line}"/>
-      <polyline points="${Hi.join(" ")}" fill="none" stroke="#fff" stroke-width=".7" stroke-opacity=".45" stroke-linejoin="round"/>
-      <path d="M54.2 28.4 L51.6 27.1 L49.8 27.9" fill="none" stroke="${c.line}" stroke-width=".7" stroke-linecap="round" opacity=".8"/>
-      <path d="M49.4 35 L52.6 36.6" fill="none" stroke="${c.line}" stroke-width=".55" stroke-linecap="round" opacity=".7"/>
-      <path d="M61 18.4 L64.4 20.2 L62 23.3 L60.3 21.4 Z" fill="${c.line}" opacity=".6"/></g>`;
-  };
-  const cracks = k === "loss" ? crack() : "";
-  return `<svg class="res-em r-${k}" width="${size}" height="${Math.round(size * 72 / 76)}" viewBox="0 0 76 72" role="img" aria-label="${esc(t("res_" + (k === "none" ? "loss" : k)))}">
-    <defs><linearGradient id="${id}r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.rim[0]}"/><stop offset="1" stop-color="${c.rim[1]}"/></linearGradient>
-      <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.face[0]}"/><stop offset="1" stop-color="${c.face[1]}"/></linearGradient>
-      <linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9CCB4E"/><stop offset=".5" stop-color="#D8EE93"/><stop offset="1" stop-color="#7DAE2E"/></linearGradient>
-      <clipPath id="${id}c"><polygon points="${hex(24)}"/></clipPath></defs>
-    <polygon points="${hex(30)}" fill="url(#${id}r)" stroke="${c.line}" stroke-width="1.4" stroke-linejoin="round"/>
-    <polygon points="${hex(24)}" fill="url(#${id}f)" stroke="${c.line}" stroke-width="1" stroke-opacity=".5" stroke-linejoin="round"/>
-    ${cracks}
-    <g clip-path="url(#${id}c)"><path d="M10 22 L38 6 L66 22 V28 Q38 18 10 32 Z" fill="#fff" opacity=".2"/>
-      <rect class="res-sw" x="-6" y="0" width="9" height="72" fill="#fff" opacity=".35" transform="skewX(-20)"/></g>
-    ${laurel ? `<g class="res-lr" style="filter:drop-shadow(0 .6px .6px rgba(0,0,0,.35))">${laurel}</g>` : ""}
-    <g class="res-mk">${mark}</g></svg>`;
+  const k = RES_EM[result] ? result : "none", [c, d, l] = RES_EM[k], id = `rs${++resN}`;
+  const HEX = "38,4 66,20 66,52 38,68 10,52 10,20", IN = "38,10 60,23 60,49 38,62 16,49 16,23";
+  const glyph = {
+    win: '<path d="M28 34l10-10 10 10M28 45l10-10 10 10" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    loss: '<path d="M28 32l10 10 10-10" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    draw: '<path d="M28 31.5h20M28 41.5h20" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>',
+    none: '<path d="M29 36h18" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>' }[k];
+  return `<svg class="res-em" width="${size}" height="${Math.round(size * 72 / 76)}" viewBox="0 0 76 72" role="img" aria-label="${esc(t("res_" + (k === "none" ? "loss" : k)))}">
+    <defs><clipPath id="${id}c"><polygon points="${HEX}"/></clipPath>
+      <linearGradient id="${id}f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${l}"/><stop offset=".5" stop-color="${c}"/><stop offset="1" stop-color="${d}"/></linearGradient></defs>
+    <polygon points="${HEX}" fill="${d}"/><polygon points="${IN}" fill="url(#${id}f)"/>
+    <path d="M16 23 L38 10 L60 23 L60 27 Q38 19 16 30 Z" fill="#fff" opacity=".22"/>${glyph}
+    <g clip-path="url(#${id}c)"><rect class="res-sw" x="0" y="-10" width="14" height="92" fill="#fff" opacity=".45"/></g></svg>`;
 }
 
 function emblem(r, size = 52, bare = false) {
@@ -1414,14 +1404,17 @@ async function viewLeaderboard() {
               <div class="bar" style="margin:10px auto 0;max-width:240px"><i style="width:${Math.round(100 * d.count / d.need)}%"></i></div>
               <span class="muted small">${esc(t("lb_national_count", { n: d.count, need: d.need }))}</span></div>`
           : lbScope === "friends" && !d.friends ? `<p class="empty"><a href="#/friends">${esc(t("lb_add_friends"))}</a></p>`
-          : d.board.length ? d.board.map((b, i) => `
-          <a class="board-row ${b.me ? "me" : ""}" href="#/u/${encodeURIComponent(b.username)}">
-            <span class="pos ${i < 3 ? "top" + (i + 1) : ""}">${i + 1}</span><span class="fr-ava">${avatarHtml(b, 40)}${statusDot(b.status)}</span>
-            <span class="nm">${b.country ? flag(b.country) + " " : ""}${nameHtml(b)}</span>${emblem(b.rank, 22)}<span class="muted small">${b.rank.rp}</span></a>`).join("")
+          : d.board.length ? d.board.map((b, i) => boardRow(b, i + 1)).join("")
+            + ((d.around || []).length ? `<div class="board-gap">⋯</div>${d.around.map((b) => boardRow(b, b.place)).join("")}` : "")
           : `<p class="empty">${esc(t("no_matches"))}</p>`}
       </div>
     </div>`);
   $$("#lbSeg button").forEach((b) => b.onclick = () => { lbScope = b.dataset.v; store("sc-lb", lbScope); viewLeaderboard(); });
+}
+function boardRow(b, place) {
+  return `<a class="board-row ${b.me ? "me" : ""}" href="#/u/${encodeURIComponent(b.username)}">
+    <span class="pos ${place <= 3 ? "top" + place : ""}">${place}</span><span class="fr-ava">${avatarHtml(b, 40)}${statusDot(b.status)}</span>
+    <span class="nm">${b.country ? flag(b.country) + " " : ""}${nameHtml(b)}</span>${emblem(b.rank, 22)}<span class="muted small">${b.rank.rp}</span></a>`;
 }
 function nextDivision(r) {
   const rp = r.next;
@@ -1821,7 +1814,7 @@ async function viewUser(name) {
   if (!d.card) { render(`<div class="card empty">404</div>`); return; }
   const c = d.card;
   render(`
-    <div class="page-head">${backBtn("#/ranked")}</div>
+    <div class="page-head">${backBtnPrev("#/ranked")}</div>
     <div class="stack-lg">
       <div class="player-card" style="--c:${RANK_COLOR[c.rank.rank]}">
         <div class="pc-ava">${avatarHtml(c, 92)}${d.online && !d.me ? statusDot(d.activity || "online") : ""}</div>
@@ -2209,7 +2202,7 @@ function settingsHtml() {
   const m = S.me;
   const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, label, ic]) => `<button data-v="${v}" class="${v === cur ? "on" : ""}">${ic ? icon(ic) : ""}${esc(label)}</button>`).join("")}</div>`;
   return `<div class="stack-lg">
-      <div class="muted small">${esc(m.contact)} · ${esc(t("member_since", { date: fmtDate(m.created) }))}</div>
+      <div class="muted small">${esc(t("member_since", { date: fmtDate(m.created) }))}</div>
       <div><div class="card-title">${esc(t("plan_label"))}</div><div class="list">
         <div class="li"><div><div class="lab">${esc(planName(m.plan))}</div>
           ${m.plan_renews ? `<div class="muted small">${esc(t("renews", { date: fmtDate(m.plan_renews) }))}</div>` : ""}</div>

@@ -589,7 +589,9 @@ def leaderboard(user, scope="global", limit=50):
         people = [user] + [ensure_season(u) for u in (db.one("SELECT * FROM users WHERE id=?", i) for i in ids) if u]
         people.sort(key=lambda u: (-u["rp"], u["id"]))
         place = next(i for i, u in enumerate(people) if u["id"] == user["id"]) + 1
-        return {"scope": scope, "country": user["country"], "board": [_row(u, user["id"]) for u in people[:limit]],
+        start = max(limit, place - 3)
+        around = [{**_row(u, user["id"]), "place": start + i + 1} for i, u in enumerate(people[start:start + 5])] if place > limit else []
+        return {"scope": scope, "country": user["country"], "board": [_row(u, user["id"]) for u in people[:limit]], "around": around,
                 "me_place": place, "me": {**card(user), "country": user["country"]}, "season_no": ranks.season_number(),
                 "friends": len(ids)}
     sid = ranks.season_id()
@@ -615,7 +617,12 @@ def leaderboard(user, scope="global", limit=50):
     if db.one(f"SELECT 1 FROM {src} WHERE {where} AND u.id=?", *args, user["id"]):
         me_place = db.one(f"SELECT COUNT(*) n FROM {src} WHERE {where} AND ({rpc}>? OR ({rpc}=? AND u.id<?))",
                           *args, user["rp"], user["rp"], user["id"])["n"] + 1
-    return {"scope": scope, "country": user["country"], "board": board, "me_place": me_place,
+    around = []
+    if me_place and me_place > len(board):                # outside the top: me and 2 places above / below (user, 2026-12-03)
+        start = max(len(board), me_place - 3)
+        rows = db.all_(f"SELECT u.* FROM {src} WHERE {where} ORDER BY {rpc} DESC, u.id LIMIT 5 OFFSET ?", *args, start)
+        around = [{**_row(u, user["id"]), "place": start + i + 1} for i, u in enumerate(rows)]
+    return {"scope": scope, "country": user["country"], "board": board, "me_place": me_place, "around": around,
             "me": {**card(user), "country": user["country"]}, "season_no": ranks.season_number()}
 
 

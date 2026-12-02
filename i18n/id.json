@@ -89,6 +89,8 @@
   "analyse": "Analisis",
   "or_upload": "Unggah file saja",
   "file_too_big": "File terlalu besar (maks {mb} MB). Unggah audionya saja, atau video yang lebih pendek.",
+  "analysing_wait": "Jawaban terakhirmu masih dianalisis. Unggah berikutnya setelah selesai.",
+  "file_unreadable": "File ini tidak bisa dibuka di ponselmu. Simpan dulu ke penyimpanan ponsel, lalu unggah lagi.",
   "upload_done": "Terunggah. Hasilmu sedang dianalisis dan akan muncul di Riwayat.",
   "upload_processing": "Unggahan selesai. Menganalisis…",
   "err_server": "Server bermasalah. Silakan coba lagi.",

@@ -825,9 +825,14 @@ def new_recording():
     daily = request.form.get("daily") == "1"
     chosen = [s for s in request.form.get("sections", "").split(",") if s in SECTIONS]
     if f is None or mode not in ("audio", "video"):
-        abort(400)
+        # (2026-12-03: a phone upload arrived without a usable file part) say so clearly and log what came
+        print(f"upload refused: mode={mode!r} files={list(request.files)} form={ {k: len(v) for k, v in request.form.items()} } "
+              f"type={request.content_type} length={request.content_length}", flush=True)
+        return err("bad_file")
     if not chosen:
         return err("choose_section")
+    if db.one("SELECT 1 FROM recordings WHERE user_id=? AND is_mock=0 AND status IN ('queued','running')", g.user["id"]):
+        return err("analysing_wait")                     # one answer at a time
     u = g.user
     use = plans.usage(u, db)
     if daily:
@@ -838,9 +843,10 @@ def new_recording():
         if not use["can_record"]:
             return err("no_left", 402)
         max_s = use["max_s"]
-    ext = Path(f.filename or "").suffix.lower() or ".webm"
-    if ext not in MEDIA_EXT:
-        return err("bad_file")
+    # any audio / video the decoder can read (user, 2026-12-03); the extension is only a hint
+    ext = Path(f.filename or "").suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext or ""):
+        ext = ".bin"
     rec_id = uuid.uuid4().hex[:16]
     worker.UPLOADS.mkdir(parents=True, exist_ok=True)
     src = worker.UPLOADS / f"{rec_id}{ext}"
@@ -863,6 +869,15 @@ def new_recording():
            used_bonus, now_iso(), plans.today(), min(length, max_s), int(length > max_s + 0.5), str(src), u["learn_lang"])
     worker.submit(rec_id)
     return jsonify({"ok": True, "id": rec_id})
+
+
+@app.get("/api/recordings/pending")
+@login_required
+def pending_recording():
+    """The recording still being analysed (Record shows "Analysing" until it is done; one at a time)."""
+    r = db.one("SELECT id, status FROM recordings WHERE user_id=? AND is_mock=0 AND status IN ('queued','running') "
+               "ORDER BY created DESC LIMIT 1", g.user["id"])
+    return jsonify({"id": r["id"] if r else None, "status": r["status"] if r else None})
 
 
 def _own_recording(rec_id):
@@ -1007,6 +1022,19 @@ def mail_read():
 @login_required
 def blocked_list():
     return jsonify({"blocked": blocks.listing(g.user["id"])})
+
+
+@app.post("/api/client-log")
+@login_required
+def client_log():
+    """A phone / browser tells us why something failed on its side (uploads), so it shows in the server log."""
+    if limits.blocked(f"clog:{g.user['id']}", 20, 3600):
+        return jsonify({"ok": True})
+    limits.hit(f"clog:{g.user['id']}")
+    body = request.get_json(force=True) or {}
+    print(f"client log [{g.user['username']}]: {str(body.get('what'))[:60]} | {str(body.get('detail'))[:400]} | "
+          f"{request.headers.get('User-Agent', '')[:120]}", flush=True)
+    return jsonify({"ok": True})
 
 
 @app.post("/api/prizes/seen")

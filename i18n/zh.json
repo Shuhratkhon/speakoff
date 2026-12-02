@@ -89,6 +89,8 @@
   "analyse": "开始分析",
   "or_upload": "改为上传文件",
   "file_too_big": "文件太大（最大 {mb} MB）。请只上传音频，或更短的视频。",
+  "analysing_wait": "上一个回答仍在分析中。完成后再上传下一个。",
+  "file_unreadable": "无法在手机上打开此文件。请先保存到手机存储，再重新上传。",
   "upload_done": "已上传。正在分析，结果会显示在历史记录中。",
   "upload_processing": "上传完成，正在分析…",
   "err_server": "服务器出现问题，请重试。",
