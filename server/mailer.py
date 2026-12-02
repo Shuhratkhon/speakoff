@@ -30,5 +30,7 @@ def send_code(contact, contact_type, code, purpose="signup"):
             s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
             s.send_message(msg)
         return True
-    print(f"[TEST MODE] {purpose} code for {contact}: {code}", flush=True)
+    from server import config
+    if not config.PRODUCTION:                         # never write codes into the server log in production
+        print(f"[TEST MODE] {purpose} code for {contact}: {code}", flush=True)
     return False

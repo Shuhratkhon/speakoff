@@ -1,0 +1,12 @@
+﻿{
+  "appId": "com.speakoffapp.app",
+  "appName": "Speakoff",
+  "webDir": "www",
+  "server": {
+    "url": "https://speakoffapp.com",
+    "cleartext": false,
+    "allowNavigation": ["speakoffapp.com", "www.speakoffapp.com"],
+    "errorPath": "offline.html"
+  },
+  "android": { "allowMixedContent": false }
+}

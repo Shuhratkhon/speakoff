@@ -284,6 +284,8 @@ def start_sync():
 
 def sync():
     """Each bot's RP = after its last finished match this season (plus its real matches); best = highest ever."""
+    from server import prizes
+    prizes.finalize_previous()                           # last season's boards, before any bot is reset
     db.run("UPDATE users SET bot_goal=rp WHERE is_bot=1 AND bot_goal IS NULL")
     sid = ranks.season_id()
     for b in db.all_("SELECT * FROM users WHERE is_bot=1"):
@@ -461,7 +463,7 @@ CLIMB_DAYS = (7, 22)                                    # days a bot takes to re
 
 
 def launch():
-    return date(*ranks.FIRST_SEASON, 1)
+    return date(*ranks.LAUNCH, 1)
 
 
 def join_date(rng, rank, today):

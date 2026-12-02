@@ -1,30 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 130">
-  <title>Speakoff</title>
-  <rect width="130" height="130" rx="30" fill="#060E24"/>
-  <g>
-    <path d="M20 20 h48 a10 10 0 0 1 10 10 v40 a10 10 0 0 1 -10 10 h-30 l-14 11 v-11 h-4 a10 10 0 0 1 -10 -10 v-40 a10 10 0 0 1 10 -10z" fill="#FFFFFF"/>
-    <g transform="translate(44 49) rotate(-45)">
-      <polygon points="0,-25 2.8,-19.5 2.8,8 -2.8,8 -2.8,-19.5" fill="#1E6BFF"/>
-      <line x1="0" y1="-18" x2="0" y2="5" stroke="#FFFFFF" stroke-width="0.9" stroke-linecap="round" opacity="0.9"/>
-      <rect x="-5.6" y="8" width="11.2" height="3.4" rx="1.7" fill="#060E24"/>
-      <circle cx="-5.8" cy="9.7" r="2" fill="#38A3FF"/>
-      <circle cx="5.8" cy="9.7" r="2" fill="#38A3FF"/>
-      <rect x="-1.9" y="11.4" width="3.8" height="8.2" rx="1" fill="#060E24"/>
-      <path d="M-1.9 13.6 l3.8 -1.4 M-1.9 16 l3.8 -1.4 M-1.9 18.4 l3.8 -1.4" stroke="#38A3FF" stroke-width="0.8"/>
-      <circle cx="0" cy="21.8" r="2.7" fill="#1E6BFF" stroke="#060E24" stroke-width="1"/>
-    </g>
-    <g transform="translate(44 49) rotate(45)">
-      <polygon points="0,-25 2.8,-19.5 2.8,8 -2.8,8 -2.8,-19.5" fill="#1E6BFF"/>
-      <line x1="0" y1="-18" x2="0" y2="5" stroke="#FFFFFF" stroke-width="0.9" stroke-linecap="round" opacity="0.9"/>
-      <rect x="-5.6" y="8" width="11.2" height="3.4" rx="1.7" fill="#060E24"/>
-      <circle cx="-5.8" cy="9.7" r="2" fill="#38A3FF"/>
-      <circle cx="5.8" cy="9.7" r="2" fill="#38A3FF"/>
-      <rect x="-1.9" y="11.4" width="3.8" height="8.2" rx="1" fill="#060E24"/>
-      <path d="M-1.9 13.6 l3.8 -1.4 M-1.9 16 l3.8 -1.4 M-1.9 18.4 l3.8 -1.4" stroke="#38A3FF" stroke-width="0.8"/>
-      <circle cx="0" cy="21.8" r="2.7" fill="#1E6BFF" stroke="#060E24" stroke-width="1"/>
-    </g>
-    <path d="M120 62 h-40 a10 10 0 0 0 -10 10 v26 a10 10 0 0 0 10 10 h26 l14 11 v-11 a10 10 0 0 0 10 -10 v-26 a10 10 0 0 0 -10 -10z" fill="none" stroke="#2D7BFF" stroke-width="9" opacity="0.3"/>
-    <path d="M120 62 h-40 a10 10 0 0 0 -10 10 v26 a10 10 0 0 0 10 10 h26 l14 11 v-11 a10 10 0 0 0 10 -10 v-26 a10 10 0 0 0 -10 -10z" fill="#060E24" stroke="#38A3FF" stroke-width="4"/>
-    <path d="M88 79 v12 M96 74 v22 M104 81 v8" stroke="#38A3FF" stroke-width="4" stroke-linecap="round"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 130"><title>Speakoff</title><defs>
+<linearGradient id="gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15226A"/><stop offset=".55" stop-color="#3B2A93"/><stop offset="1" stop-color="#8048E0"/></linearGradient>
+<radialGradient id="glA" cx=".38" cy=".42" r=".5"><stop offset="0" stop-color="#7FA0FF" stop-opacity=".7"/><stop offset="1" stop-color="#6C8CFF" stop-opacity="0"/></radialGradient>
+</defs><clipPath id="r"><rect width="130" height="130" rx="30"/></clipPath><g clip-path="url(#r)"><rect width="130" height="130" fill="url(#gA)"/><rect width="130" height="130" fill="url(#glA)"/><g transform="translate(65 65) scale(0.86) translate(-65 -70)"><path d="M12 12 h60 a13 13 0 0 1 13 13 v47 a13 13 0 0 1 -13 13 h-34 l-17 13 v-13 h-9 a13 13 0 0 1 -13 -13 v-47 a13 13 0 0 1 13 -13z" fill="#FFFFFF"/><g transform="translate(43 42.5) rotate(-42) scale(0.93) translate(0 5)"><path d="M0 -31 L3.2 -25.5 V5 H-3.2 V-25.5 Z" fill="#2F6BFF" stroke="#2F6BFF" stroke-width="1" stroke-linejoin="round"/><rect x="-8" y="5" width="16" height="4.2" rx="2.1" fill="#2F6BFF"/><rect x="-2" y="9" width="4" height="7.5" rx="2" fill="#2F6BFF"/><circle cx="0" cy="18.6" r="3" fill="#2F6BFF"/></g><g transform="translate(43 42.5) rotate(42) scale(0.93) translate(0 5)"><path d="M0 -31 L3.2 -25.5 V5 H-3.2 V-25.5 Z" fill="#2F6BFF" stroke="#2F6BFF" stroke-width="1" stroke-linejoin="round"/><rect x="-8" y="5" width="16" height="4.2" rx="2.1" fill="#2F6BFF"/><rect x="-2" y="9" width="4" height="7.5" rx="2" fill="#2F6BFF"/><circle cx="0" cy="18.6" r="3" fill="#2F6BFF"/></g><path d="M118 60 h-44 a12 12 0 0 0 -12 12 v32 a12 12 0 0 0 12 12 h28 l16 12 v-12 h0 a12 12 0 0 0 12 -12 v-32 a12 12 0 0 0 -12 -12z" fill="none" stroke="#9DBBFF" stroke-width="10" opacity=".4"/><path d="M118 60 h-44 a12 12 0 0 0 -12 12 v32 a12 12 0 0 0 12 12 h28 l16 12 v-12 h0 a12 12 0 0 0 12 -12 v-32 a12 12 0 0 0 -12 -12z" fill="#121A52" stroke="#A9CBFF" stroke-width="4.5"/><path d="M84 80 v16 M96 73 v30 M108 82 v12" stroke="#D6E6FF" stroke-width="5" stroke-linecap="round"/></g></g></svg>

@@ -1,0 +1,10 @@
+# Caddy (https://caddyserver.com) in front of Speakoff: it gets and renews the HTTPS certificate by itself.
+# Replace the domain, point its DNS to the server, then:  caddy run --config deploy/Caddyfile
+# The microphone only works on HTTPS pages, so this is required for the website.
+speakoff.example.com {
+	encode gzip
+	request_body {
+		max_size 500MB
+	}
+	reverse_proxy 127.0.0.1:5000
+}

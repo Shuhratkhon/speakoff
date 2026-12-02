@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Speakoff</string>
+    <string name="title_activity_main">Speakoff</string>
+    <string name="package_name">com.speakoffapp.app</string>
+    <string name="custom_url_scheme">com.speakoffapp.app</string>
+</resources>

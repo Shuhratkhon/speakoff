@@ -1,6 +1,7 @@
 """Audio / video files: length, has a picture?, convert to a small audio file (Opus, ~0.25 MB per minute)."""
 
 import av
+import numpy as np
 
 
 def duration(path):
@@ -24,48 +25,69 @@ def has_video(path):
         return any(s.type == "video" and (s.frames != 1) for s in c.streams)
 
 
-def to_audio(src, dst, max_seconds):
-    """Keep only the sound (mono Opus in .ogg, 32 kbit/s), cut at max_seconds. Videos become audio files
-    like this right after analysis, which saves ~95% of the storage."""
-    with av.open(str(src)) as inp, av.open(str(dst), "w", format="ogg") as out:
-        ins = inp.streams.audio[0]
+TARGET_RMS = 0.08        # loud parts of speech at about -22 dBFS: what Whisper is used to
+MAX_GAIN = 25.0          # at most about +28 dB, so a quiet or whispered answer is heard but noise is not blown up
+
+
+def _decode(srcs, max_seconds):
+    """Mono 48 kHz float samples of one or more recordings in a row, cut at max_seconds."""
+    chunks, total = [], 0
+    limit = int(max_seconds * 48000)
+    for src in srcs:
+        resampler = av.AudioResampler(format="flt", layout="mono", rate=48000)
+        with av.open(str(src)) as inp:
+            frames = list(inp.decode(inp.streams.audio[0]))
+        for frame in frames + [None]:
+            for f in resampler.resample(frame):
+                a = f.to_ndarray().reshape(-1)
+                if total + len(a) > limit:
+                    a = a[:max(0, limit - total)]
+                chunks.append(a)
+                total += len(a)
+    return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+
+
+def _level(x):
+    """Turn quiet recordings up (user, 2026-12-03: low-voice / whispered answers were not recognised).
+    The gain is set from the loud 10% of 50 ms windows (the speech, not the pauses) and the result is soft-limited."""
+    if len(x) < 2400:
+        return x
+    w = 2400
+    n = len(x) // w
+    rms = np.sqrt(np.mean(x[:n * w].reshape(n, w) ** 2, axis=1) + 1e-12)
+    speech = float(np.percentile(rms, 90))
+    if speech <= 1e-5:
+        return x
+    gain = min(MAX_GAIN, max(1.0, TARGET_RMS / speech))
+    if gain <= 1.05:
+        return x
+    y = x * gain
+    return np.tanh(y * 1.1) / np.tanh(1.1)          # gentle limiter instead of clipping
+
+
+def _encode(x, dst):
+    with av.open(str(dst), "w", format="ogg") as out:
         ost = out.add_stream("libopus", rate=48000, layout="mono")
         ost.bit_rate = 32000
-        resampler = av.AudioResampler(format="s16", layout="mono", rate=48000)
-        for frame in inp.decode(ins):
-            if frame.time is not None and frame.time > max_seconds:
-                break
-            for f in resampler.resample(frame):
-                for pkt in ost.encode(f):
-                    out.mux(pkt)
-        for f in resampler.resample(None):
-            for pkt in ost.encode(f):
+        pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+        step = 48000
+        for i in range(0, len(pcm), step):
+            frame = av.AudioFrame.from_ndarray(pcm[i:i + step].reshape(1, -1), format="s16", layout="mono")
+            frame.sample_rate = 48000
+            for pkt in ost.encode(frame):
                 out.mux(pkt)
         for pkt in ost.encode(None):
             out.mux(pkt)
 
 
+def to_audio(src, dst, max_seconds):
+    """Keep only the sound (mono Opus in .ogg, 32 kbit/s), cut at max_seconds, quiet speech turned up. Videos become
+    audio files like this right after analysis, which saves ~95% of the storage."""
+    _encode(_level(_decode([src], max_seconds)), dst)
+
+
 def join_audio(srcs, dst, max_seconds):
     """Several recordings (the parts of a mock test) -> one mono Opus .ogg, in order, cut at max_seconds."""
-    total = 0.0
-    with av.open(str(dst), "w", format="ogg") as out:
-        ost = out.add_stream("libopus", rate=48000, layout="mono")
-        ost.bit_rate = 32000
-        for src in srcs:
-            resampler = av.AudioResampler(format="s16", layout="mono", rate=48000)
-            with av.open(str(src)) as inp:
-                for frame in inp.decode(inp.streams.audio[0]):
-                    for f in resampler.resample(frame):
-                        if total > max_seconds:
-                            break
-                        total += f.samples / 48000
-                        f.pts = None
-                        for pkt in ost.encode(f):
-                            out.mux(pkt)
-                for f in resampler.resample(None):
-                    f.pts = None
-                    for pkt in ost.encode(f):
-                        out.mux(pkt)
-        for pkt in ost.encode(None):
-            out.mux(pkt)
-    return total
+    x = _level(_decode(srcs, max_seconds))
+    _encode(x, dst)
+    return len(x) / 48000

@@ -105,6 +105,9 @@ def request(me, username):
     other = _uid(username)
     if other is None or other == me:
         return "user_not_found"
+    from server import blocks
+    if blocks.between(me, other):
+        return "user_not_found"                  # blocked either way: no requests
     rel = relation(me, other)
     if rel == "friend":
         return None

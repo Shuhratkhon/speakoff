@@ -27,6 +27,8 @@ PLAN_ITEMS = {
     "name_galaxy": "pro", "name_lava": "pro", "enter_royal": "pro", "enter_vortex": "pro",
     "sticker_goat": "pro", "sticker_shush": "pro",
 }
+# season prizes (server/prizes.py): won on the final boards, never sold
+PRIZE_STICKERS = ["sticker_g1", "sticker_g10", "sticker_g30", "sticker_n1", "sticker_n10"]
 PLAN_LEVEL = {"free": 0, "plus": 1, "pro": 2}
 KINDS = {"name": "name_style", "enter": "entrance", "sticker": "sticker"}     # item prefix -> users column
 
@@ -69,13 +71,15 @@ def state(user):
               for i, d in REWARD_ITEMS.items()]
     items += [{"id": i, "kind": kind_of(i), "price": p, "plan": None, "owned": i in have, "worn": on[kind_of(i)] == i}
               for i, p in ITEMS.items()]
+    items += [{"id": i, "kind": "sticker", "price": 0, "plan": None, "prize": True, "owned": i in have, "worn": on["sticker"] == i}
+              for i in PRIZE_STICKERS]
     return {"credits": user["credits"], "worn": on, "plan": user["plan"], "items": items}
 
 
 def buy(user, item):
     if item in PLAN_ITEMS:
         raise CosmeticError("plan_item")
-    if item in REWARD_ITEMS:
+    if item in REWARD_ITEMS or item in PRIZE_STICKERS:
         raise CosmeticError("reward_item")
     if item not in ITEMS:
         raise CosmeticError("bad_item")
@@ -98,7 +102,7 @@ def grant(uid, item):
 
 def wear(user, kind, item):
     """item = '' takes it off."""
-    if kind not in KINDS or (item and ((item not in ITEMS and item not in PLAN_ITEMS and item not in REWARD_ITEMS) or kind_of(item) != kind)):
+    if kind not in KINDS or (item and ((item not in ITEMS and item not in PLAN_ITEMS and item not in REWARD_ITEMS and item not in PRIZE_STICKERS) or kind_of(item) != kind)):
         raise CosmeticError("bad_item")
     if item and item not in owned(user["id"], user):
         raise CosmeticError("not_owned")

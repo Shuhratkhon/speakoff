@@ -66,7 +66,8 @@ def season_id(d=None):
     return f"{d.year}-{d.month}"
 
 
-FIRST_SEASON = (2026, 11)                     # Season 1 = November 2026 (launch)
+LAUNCH = (2026, 11)                           # the app opened in November 2026 (pre-season)
+FIRST_SEASON = (2027, 1)                      # Season 1 = January 2027 (user, 2026-12-01); before it: pre-season (number <= 0)
 
 
 def season_number(sid=None):

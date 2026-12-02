@@ -55,6 +55,9 @@ def rated(user):
 def ensure_season(user):
     """New season: Copper stays; Bronze-Gold -> Bronze I; Platinum-Master -> Gold I (ranks.season_start_rp)."""
     sid = ranks.season_id()
+    if user["season"] != sid:
+        from server import prizes
+        prizes.finalize_previous()                       # last season's boards, before anybody is reset
     if user["season"] != sid and bots.is_bot(user):        # bots keep their rank (server/bots.py)
         db.run("UPDATE users SET season=? WHERE id=?", sid, user["id"])
         user = db.one("SELECT * FROM users WHERE id=?", user["id"])
@@ -151,7 +154,10 @@ def poll(user):
 
 def _pair(me, now):
     best = None
+    from server import blocks
     for o in db.all_("SELECT * FROM ranked_queue WHERE match_id IS NULL AND user_id!=? AND lang=?", me["user_id"], me["lang"]):
+        if blocks.between(me["user_id"], o["user_id"]):
+            continue                                    # never matched with someone blocked (either way)
         waited = max(now - me["joined"], now - o["joined"])
         gap = abs(o["rp"] - me["rp"])
         if gap <= 150 + 20 * waited and (best is None or gap < abs(best["rp"] - me["rp"])):
@@ -187,7 +193,9 @@ def _solo_match(user):
     ghosts = db.all_("SELECT p.*, m.question FROM match_players p JOIN matches m ON m.id=p.match_id "
                      "WHERE p.status='done' AND p.is_ghost=0 AND p.user_id IS NOT NULL AND p.user_id!=? AND m.lang=? "
                      "AND abs(p.rp_before-?)<=400 AND p.user_id NOT IN (SELECT id FROM users WHERE is_bot=1) "
-                     "ORDER BY random() LIMIT 30", user["id"], lang, user["rp"])
+                     "AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id=?) "
+                     "AND p.user_id NOT IN (SELECT user_id FROM blocks WHERE blocked_id=?) "
+                     "ORDER BY random() LIMIT 30", user["id"], lang, user["rp"], user["id"], user["id"])
     fresh = [gh for gh in ghosts if gh["question"] not in seen]
     gh = (fresh or ghosts or [None])[0]
     me = {"user_id": user["id"], "rp_before": user["rp"]}
