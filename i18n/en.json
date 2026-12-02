@@ -89,6 +89,8 @@
   "analyse": "Analyse",
   "or_upload": "Upload a file instead",
   "file_too_big": "File is too big (max {mb} MB). Upload the audio only, or a shorter video.",
+  "analysing_wait": "Your last answer is still being analysed. Upload the next one when it's done.",
+  "file_unreadable": "This file couldn't be opened on your phone. Save it to your phone's storage first, then upload it again.",
   "upload_done": "Uploaded. Your result is being analysed and will appear in History.",
   "upload_processing": "Upload finished. Analysing…",
   "err_server": "The server had a problem. Please try again.",

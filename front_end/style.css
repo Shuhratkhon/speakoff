@@ -1014,31 +1014,12 @@ a.linkbtn.center { display: block; text-align: center; margin-top: 4px; }
 /* Recent matches: laurel hexagon emblem (replaces the result tile) */
 .hist .res-mark { flex: none; width: 62px; display: grid; place-items: center; }
 .res-em { display: block; filter: drop-shadow(0 3px 5px rgba(0,0,0,.18)); transition: transform .15s ease; }
-.hist:hover .res-em { transform: translateY(-1px) scale(1.04); }
 
-/* Recent matches emblems: a little life (user, 2026-12-01) */
-.hist .res-mark { animation: resPop .55s cubic-bezier(.3, 1.6, .5, 1) both; }
-.hist:nth-child(2) .res-mark { animation-delay: .06s; } .hist:nth-child(3) .res-mark { animation-delay: .12s; }
-.hist:nth-child(4) .res-mark { animation-delay: .18s; } .hist:nth-child(5) .res-mark { animation-delay: .24s; }
-.hist:nth-child(n+6) .res-mark { animation-delay: .3s; }
-@keyframes resPop { from { transform: scale(.4) rotate(-14deg); opacity: 0; } to { transform: none; opacity: 1; } }
-.res-em .res-mk, .res-em .res-lr, .res-em .res-ck { transform-box: fill-box; transform-origin: center; }
-.res-em .res-sw { animation: resSweep 4.5s ease-in-out infinite; }
-@keyframes resSweep { 0%, 70% { transform: skewX(-20deg) translateX(0); } 100% { transform: skewX(-20deg) translateX(95px); } }
-.r-win .res-mk { animation: resRise 2.2s ease-in-out infinite; }
-@keyframes resRise { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-1.5px); } }
-.r-win .res-lr { transform-origin: 50% 100%; animation: resSway 3.2s ease-in-out infinite; }
-@keyframes resSway { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
-.r-loss { animation: resShake .5s .55s ease-in-out 1 both; }
-@keyframes resShake { 0%, 100% { transform: none; } 20% { transform: translateX(-2px) rotate(-3deg); } 40% { transform: translateX(2px) rotate(2deg); }
-  60% { transform: translateX(-1px) rotate(-1deg); } 80% { transform: translateX(1px); } }
-.r-loss .res-ck { animation: resCrack .35s .6s ease-out both; }
-@keyframes resCrack { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
-.r-draw .res-mk { animation: resTilt 3s ease-in-out infinite; }
-@keyframes resTilt { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .hist .res-mark, .res-em, .res-em * { animation: none !important; }
-}
+
+/* Recent matches emblems: static, only a white shine sweeps across (like the Find match button) */
+.res-em .res-sw { animation: resSweep 3.2s ease-in-out infinite; }
+@keyframes resSweep { 0%, 55% { transform: translateX(-90px) skewX(-20deg); } 100% { transform: translateX(110px) skewX(-20deg); } }
+@media (prefers-reduced-motion: reduce) { .res-em .res-sw { animation: none; opacity: 0; } }
 
 /* season prize frames (server/prizes.py) */
 .ava.f-g1::before { background: conic-gradient(#FFD36B, #FF7AB6, #8A5CF6, #4C8DF6, #2FD6B5, #FFD36B); animation: spin 2.6s linear infinite; }
@@ -1081,3 +1062,6 @@ a.linkbtn.center { display: block; text-align: center; margin-top: 4px; }
 .mail-row.unread .mail-main b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
 .mail-row .tag { flex: none; align-self: center; }
 .mailbox .card-title svg { width: 16px; height: 16px; vertical-align: -3px; }
+
+.board-gap { text-align: center; color: var(--muted); font-size: 20px; letter-spacing: 4px; padding: 6px 0; }   /* top list … places around me */
+.board-row .pos { min-width: 30px; }

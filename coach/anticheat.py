@@ -24,6 +24,7 @@ AI_PPL = {"en": 12.0, "ko": 13.0, "es": 11.0, "de": 15.0, "ja": 14.0}           
 # es/de/ja (2026-11-29, evaluate/foreign_cheat_eval.py, 5 AI answers each vs the tuning samples):
 #   es AI 6.3-12.3, real 10.3 then 14+ (40) | de AI 10.3-15.8, real 15.3 then 21+ (31) | ja AI 7.9-11.0, real 17.3+ (34)
 SMOOTH_FILLERS_PM = 0.5
+SCRIPT_CHECK_MIN = 80        # overall score from which "read from a script" is checked at all
 SMOOTH_SPS = {"en": 4.2, "ko": 4.8, "es": 4.5, "de": 4.6, "ja": 6.5}           # ko: learners <= 4.1 syll/s; natives reading a script 5.0-6.3
 # es learners <= 3.6 syll/s (natives up to 5.6); de: no real speaker had < 0.5 fillers a minute; ja learners with
 # almost no fillers 5.2 morae/s (natives reading ~7)
@@ -111,6 +112,10 @@ def check(d, audio_path, overall, earlier_prints=(), earlier_scores=(), use_voic
         out["voice_mismatch"] = out["voice"] < VOICE_MIN
     scores = [s for s in earlier_scores if s is not None]
     out["jump"] = len(scores) >= MIN_HISTORY and overall >= statistics.median(scores) + JUMP
+    # (user, 2026-12-03) flat, "robotic" speakers were called "read from a script": the text / smoothness signals only
+    # count for high scores, where cheating pays off; a replayed file or another voice is always checked
+    if overall < SCRIPT_CHECK_MIN:
+        out["ai_text"] = out["too_smooth"] = False
     script = out["ai_text"] and out["too_smooth"]
     if out["replay"] or out["voice_mismatch"] or script or (out["jump"] and (out["ai_text"] or out["too_smooth"])):
         out["verdict"] = "cheat"

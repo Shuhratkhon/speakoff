@@ -89,6 +89,8 @@
   "analyse": "Tahlil qilish",
   "or_upload": "Fayl yuklash",
   "file_too_big": "Fayl juda katta (ko'pi bilan {mb} MB). Faqat audioni yoki qisqaroq videoni yuklang.",
+  "analysing_wait": "Oldingi javobingiz hali tahlil qilinmoqda. Tugagach keyingisini yuklang.",
+  "file_unreadable": "Bu faylni telefonda ochib bo'lmadi. Avval telefon xotirasiga saqlang, so'ng qayta yuklang.",
   "upload_done": "Yuklandi. Natija tahlil qilinmoqda va tarixda paydo bo'ladi.",
   "upload_processing": "Yuklandi. Tahlil qilinmoqda…",
   "err_server": "Serverda muammo yuz berdi. Qayta urinib ko'ring.",

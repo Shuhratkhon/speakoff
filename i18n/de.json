@@ -89,6 +89,8 @@
   "analyse": "Analysieren",
   "or_upload": "Stattdessen Datei hochladen",
   "file_too_big": "Die Datei ist zu groß (max. {mb} MB). Lade nur den Ton oder ein kürzeres Video hoch.",
+  "analysing_wait": "Deine letzte Antwort wird noch analysiert. Lade die nächste hoch, wenn sie fertig ist.",
+  "file_unreadable": "Diese Datei konnte auf deinem Handy nicht geöffnet werden. Speichere sie zuerst im Handyspeicher und lade sie dann erneut hoch.",
   "upload_done": "Hochgeladen. Dein Ergebnis wird analysiert und erscheint im Verlauf.",
   "upload_processing": "Hochgeladen. Wird analysiert…",
   "err_server": "Der Server hatte ein Problem. Bitte versuche es erneut.",
