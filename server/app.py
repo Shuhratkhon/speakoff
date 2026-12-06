@@ -249,7 +249,7 @@ def favicon():
     return send_from_directory(FRONT, "icon.svg", mimetype="image/svg+xml")
 
 
-PRIVACY_VERSION = 5       # bump when front_end/privacy/<lang>.html changes in an important way: everyone agrees again
+PRIVACY_VERSION = 6       # bump when front_end/privacy/<lang>.html changes in an important way: everyone agrees again
 
 
 PRIVACY_LANGS = {"en": "English", "ko": "한국어", "ja": "日本語", "zh": "中文", "ru": "Русский", "de": "Deutsch",
