@@ -222,6 +222,12 @@ CREATE TABLE IF NOT EXISTS mail (               -- mailbox messages to a player 
     read      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS mail_user ON mail(user_id, id);
+CREATE TABLE IF NOT EXISTS billing_events (     -- RevenueCat webhook events seen (server/billing.py), so none counts twice
+    id        TEXT PRIMARY KEY,
+    kind      TEXT NOT NULL,
+    created   REAL NOT NULL,
+    body      TEXT
+);
 CREATE TABLE IF NOT EXISTS season_done (        -- seasons whose prizes were given out
     season    TEXT PRIMARY KEY,
     at        REAL NOT NULL,
@@ -269,6 +275,7 @@ USER_COLUMNS = {
     "sticker": "TEXT NOT NULL DEFAULT ''",       # rank shields bought with credits
     "is_bot": "INTEGER NOT NULL DEFAULT 0",         # ranked bot (server/bots.py): cannot sign in
     "bot_goal": "INTEGER",
+    "plan_source": "TEXT",                          # where a paid plan comes from: store | web | gift | credits (server/billing.py)
     "bot_season_matches": "INTEGER NOT NULL DEFAULT 0",   # bot: ranked matches in its history this season                          # bot: the RP it climbs to by the end of each season
     "has_password": "INTEGER NOT NULL DEFAULT 1",  # 0 = made with Google / Apple and no password set yet                             # ISO 3166 code (e.g. KR, UZ) for the national leaderboard                           # for "online" in the friends list
 }

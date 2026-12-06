@@ -9,6 +9,7 @@ android {
 
 dependencies {
     implementation project(':capacitor-local-notifications')
+    implementation project(':revenuecat-purchases-capacitor')
 
 }
 

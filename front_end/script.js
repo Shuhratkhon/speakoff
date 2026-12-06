@@ -674,7 +674,7 @@ async function viewRecord(arg) {
   if (UP) { /* an upload still running: the normal screen shows its progress */ }
   else {
     const pend = await api("/api/recordings/pending");
-    if (pend.id) return recordAnalysing(pend.id);          // Record stays on "Analysing" until that result is done
+    if (pend.id) return recordAnalysing(pend.id, pend.created);          // Record stays on "Analysing" until that result is done
   }
   const u = S.usage;
   const max = daily ? 70 : u.max_s;
@@ -881,7 +881,7 @@ function startUpload(fd) {
 
 // Record covered by "Analysing" while one answer is being scored (user, 2026-12-03): other tabs stay free, and no
 // second upload starts; when it is done, the result opens (if you are still on Record).
-function recordAnalysing(id) {
+function recordAnalysing(id, createdIso) {
   render(`
     <div class="card analysing">
       <div class="spinner"></div>
@@ -889,8 +889,11 @@ function recordAnalysing(id) {
       <p class="muted" style="margin-top:8px">${esc(t("analysing_sub"))}</p>
       <p class="muted small" style="margin-top:14px" id="elapsed"></p>
     </div>`);
-  const started = Date.now();
-  const tick = setInterval(() => { const el = document.getElementById("elapsed"); if (el) el.textContent = mmss((Date.now() - started) / 1000); }, 1000);
+  // the clock counts from the upload, not from opening Record (it kept going back to 0:00)
+  const started = createdIso ? Date.parse(createdIso) : Date.now();
+  const show = () => { const el = document.getElementById("elapsed"); if (el) el.textContent = mmss(Math.max(0, Date.now() - started) / 1000); };
+  show();
+  const tick = setInterval(show, 1000);
   const poll = setInterval(async () => {
     const x = await api(`/api/recordings/${id}`);
     if (x.status && x.status !== "queued" && x.status !== "running") { clearInterval(poll); clearInterval(tick); go(`#/result/${id}`); }
@@ -2343,8 +2346,47 @@ function bindSettings() {
 }
 
 // ------------------------------------------------------------------ plans (test mode)
+// Store purchases in the phone app (roadmap #10): RevenueCat -> App Store / Google Play. The store charges; our server
+// learns about it from RevenueCat's webhook (server/billing.py). Off until the store accounts and keys exist.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const RC = NATIVE ? (window.Capacitor.Plugins || {}).Purchases : null;
+let billingCfg = null, rcReady = false;
+async function storeReady() {
+  if (!RC) return false;
+  if (rcReady) return true;
+  billingCfg = billingCfg || await api("/api/billing/config");
+  const key = window.Capacitor.getPlatform() === "ios" ? billingCfg.ios_key : billingCfg.android_key;
+  if (!billingCfg.store_ready || !key || !S.me) return false;
+  try { await RC.configure({ apiKey: key, appUserID: S.me.store_user }); rcReady = true; } catch (e) { return false; }
+  return true;
+}
+async function waitForPlan(plan) {           // the store's answer reaches our server through the webhook
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    await refreshMe();
+    if (S.me && S.me.plan === plan) return true;
+  }
+  return false;
+}
+async function storeBuy(plan, period) {
+  const id = `speakoff_${plan}_${period}`;
+  const off = await RC.getOfferings();
+  const pkgs = Object.values(off.all || {}).flatMap((o) => o.availablePackages || []);
+  const pkg = pkgs.find((x) => (x.product.identifier || "").split(":")[0] === id);
+  if (!pkg) { toast(t("store_unavailable")); return; }
+  try { await RC.purchasePackage({ aPackage: pkg }); }
+  catch (e) { if (!(e && (e.userCancelled || e.code === "1"))) toast(t("store_failed")); return; }
+  toast(t("store_processing"));
+  if (await waitForPlan(plan)) toast(t("plan_changed", { plan: planName(plan) })); else toast(t("store_pending"));
+}
+async function storeRestore() {
+  try { await RC.restorePurchases(); toast(t("store_processing")); await new Promise((r) => setTimeout(r, 3000)); await refreshMe(); toast(t("restore_done")); }
+  catch (e) { toast(t("store_failed")); }
+}
+
 async function viewPlans() {
   const data = await api("/api/plans");
+  const store = await storeReady();          // phone app with store purchases switched on
   let period = "monthly";
   const draw = () => {
     const cur = S.me.plan;
@@ -2360,7 +2402,7 @@ async function viewPlans() {
         <div class="price">${price ? `$${price.toFixed(2)}` : "$0"} <small>${price ? esc(t(period === "yearly" ? "per_year" : "per_month")) : ""}</small></div>
         <ul>${feats.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         ${cur === p.id ? `<button class="btn block ghost" disabled>${esc(t("current_plan"))}</button>`
-          : `<button class="btn block ${p.id === "free" ? "outline" : ""}" data-plan="${p.id}">${esc(p.id === "free" ? t("switch_free") : t("choose"))}</button>`}
+          : store && p.id === "free" ? "" : `<button class="btn block ${p.id === "free" ? "outline" : ""}" data-plan="${p.id}">${esc(p.id === "free" ? t("switch_free") : t("choose"))}</button>`}
       </div>`;
     };
     render(`
@@ -2370,12 +2412,16 @@ async function viewPlans() {
         <div class="seg" id="periodSeg"><button data-v="monthly" class="${period === "monthly" ? "on" : ""}">${esc(t("monthly"))}</button>
           <button data-v="yearly" class="${period === "yearly" ? "on" : ""}">${esc(t("yearly"))}</button></div>
         ${data.plans.slice().reverse().map(card).join("")}
-        <div class="notice small">${esc(t("test_mode_note"))}</div>
-        <div class="cards-logos">${["Visa", "Mastercard", "JCB", "UnionPay", "Amex"].map((c) => `<span class="tag">${c}</span>`).join("")}</div>
+        ${store ? `<button class="btn block ghost" id="restoreBtn">${esc(t("restore_purchases"))}</button>`
+          : `<div class="notice small">${esc(t("test_mode_note"))}</div>
+        <div class="cards-logos">${["Visa", "Mastercard", "JCB", "UnionPay", "Amex"].map((c) => `<span class="tag">${c}</span>`).join("")}</div>`}
       </div>`);
     $$("#periodSeg button").forEach((b) => b.onclick = () => { period = b.dataset.v; draw(); });
+    const rb = document.getElementById("restoreBtn");
+    if (rb) rb.onclick = async () => { rb.disabled = true; await storeRestore(); draw(); };
     $$("[data-plan]").forEach((b) => b.onclick = async () => {
       b.disabled = true;
+      if (store && b.dataset.plan !== "free") { await storeBuy(b.dataset.plan, period); draw(); return; }
       const res = await api("/api/plans/choose", { plan: b.dataset.plan, period });
       if (res.ok) { S.me = res.user; S.usage = res.usage; toast(t("plan_changed", { plan: planName(res.user.plan) })); draw(); }
       else b.disabled = false;
@@ -2405,12 +2451,15 @@ const LEARN = [["en", "🇬🇧", "English", true], ["ko", "🇰🇷", "한국�
 // mock-test texts: "mock_title" (IELTS) or "mock_title_ko" / "_es" / "_de" / "_ja" (TOPIK, DELE, Goethe, JLPT)
 const mockKey = (k, lang) => (lang && lang !== "en" ? `${k}_${lang}` : k);
 // ------------------------------------------------------------------ mailbox (server/mail.py)
-const MAIL_ICON = { plan: "spark", item: "bag", block: "lock", prize: "trophy", support: "mail", gift: "bag" };
+const MAIL_ICON = { plan_end: "spark", plan_cancel: "spark", billing_issue: "lock", plan: "spark", item: "bag", block: "lock", prize: "trophy", support: "mail", gift: "bag" };
 function mailText(m) {
   const p = m.params || {};
   if (m.kind === "support" || m.kind === "gift") return [m.title || t("mail_support_title"), m.body || ""];
   if (m.kind === "plan") return [t("mail_plan_title", { plan: planName(p.plan) }), t("mail_plan_body", { plan: planName(p.plan), date: p.renews ? fmtDate(p.renews) : "" })];
   if (m.kind === "item") return [t("mail_item_title"), p.shop ? t("shop_" + p.item) : t("mail_item_body")];
+  if (m.kind === "plan_end") return [t("mail_plan_end_title", { plan: planName(p.plan) }), t("mail_plan_end_body")];
+  if (m.kind === "plan_cancel") return [t("mail_plan_cancel_title"), t("mail_plan_cancel_body", { date: p.until ? fmtDate(p.until) : "-" })];
+  if (m.kind === "billing_issue") return [t("mail_billing_title"), t("mail_billing_body")];
   if (m.kind === "block") return [t("mail_block_title", { name: p.name }), t("mail_block_body", { name: p.name })];
   if (m.kind === "prize") return [t("mail_prize_title", { s: seasonLabel(p.season_no) }),
     t(p.scope === "global" ? "prize_global" : "prize_national", { n: p.place, country: p.country ? countryName(p.country) : "" })
