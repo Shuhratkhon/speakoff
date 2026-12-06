@@ -217,7 +217,8 @@ def user_json(u):
             "privacy_ok": (u["privacy_version"] or 0) >= PRIVACY_VERSION and u["voice_consent"] == 1, "voice_consent": u["voice_consent"] == 1,
             "lang_cap": plans.plan_of(u)["langs"], "lang_cooling": plans.lang_cooling(u), "country_change": ranks.country_change(u),
             "has_password": bool(u["has_password"]), "google": bool(u["google_sub"]), "apple": bool(u["apple_sub"]),
-            "prizes": prizes.unseen(u["id"]), "mail_unread": mail.unread(u["id"])}                 # season prizes not shown yet (pop-up)
+            "prizes": prizes.unseen(u["id"]), "mail_unread": mail.unread(u["id"]),
+            "friend_requests": db.one("SELECT COUNT(*) n FROM friendships WHERE friend_id=? AND status='pending'", u["id"])["n"]}                 # season prizes not shown yet (pop-up)
 
 
 def normalise_contact(kind, value):
@@ -460,6 +461,8 @@ def auth_create():
     db.run("UPDATE users SET has_password=? WHERE id=?", int(has_pw), cur.lastrowid)
     if social:
         db.run(f"UPDATE users SET {social}_sub=? WHERE id=?", v["sub"], cur.lastrowid)
+    if body.get("ref"):
+        friends.joined_by_invite(cur.lastrowid, body.get("ref"))
     _signed_in(cur.lastrowid)
     return jsonify({"ok": True})
 
@@ -1370,6 +1373,9 @@ def friends_action(action):
         problem = friends.respond(g.user["id"], name, bool(body.get("accept")))
     elif action == "remove":
         problem = friends.remove(g.user["id"], name)
+    elif action == "invite":                           # opened a friend's invite link
+        who = friends.open_invite(g.user["id"], body.get("ref"))
+        return jsonify({"ok": bool(who), "username": who})
     elif action == "challenge":
         cid, problem = friends.challenge(g.user, name)
         if not problem:

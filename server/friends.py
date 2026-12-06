@@ -224,3 +224,46 @@ def answer_challenge(me_user, cid, accept):
 
 def cancel_challenge(me, cid):
     db.run("UPDATE challenges SET status='cancelled' WHERE id=? AND from_id=? AND status='pending'", cid, me)
+
+
+# ------------------------------------------------------------------ invite links (user, 2026-12-06)
+# speakoffapp.com/?ref=<username> (friend invite) or ...&battle=1 (friendly battle), shared through messengers.
+# Opening it makes the two friends at once (the link is the inviter's own request). A NEW player who signs up
+# through it gives the inviter INVITE_REWARD credits and gets INVITED_REWARD; only the first INVITE_CAP
+# sign-ups per inviter pay out (a verified e-mail / phone is needed for every account).
+INVITE_REWARD = 70
+INVITED_REWARD = 40
+INVITE_CAP = 20
+
+
+def _befriend(a, b):
+    for x, y in ((a, b), (b, a)):
+        db.run("INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created) VALUES (?,?,'accepted',?)",
+               x, y, time.time())
+
+
+def open_invite(me, ref):
+    """A signed-in player opened someone's invite link: they become friends. Returns the inviter's username."""
+    other = db.one("SELECT id, username, is_bot FROM users WHERE username=?", (ref or "").strip())
+    if other is None or other["id"] == me or other["is_bot"]:
+        return None
+    from server import blocks
+    if blocks.between(me, other["id"]):
+        return None
+    _befriend(me, other["id"])
+    return other["username"]
+
+
+def joined_by_invite(new_uid, ref):
+    """A new account was made through an invite link: friends, and the invite rewards."""
+    from server import mail
+    inviter = db.one("SELECT id, username, is_bot FROM users WHERE username=?", (ref or "").strip())
+    if inviter is None or inviter["is_bot"] or inviter["id"] == new_uid:
+        return
+    db.run("UPDATE users SET referred_by=? WHERE id=?", inviter["id"], new_uid)
+    _befriend(new_uid, inviter["id"])
+    new_name = db.one("SELECT username FROM users WHERE id=?", new_uid)["username"]
+    n = db.one("SELECT COUNT(*) n FROM users WHERE referred_by=?", inviter["id"])["n"]
+    if n <= INVITE_CAP:
+        mail.send(inviter["id"], "invite", {"name": new_name}, credits=INVITE_REWARD)
+        mail.send(new_uid, "invited", {"name": inviter["username"]}, credits=INVITED_REWARD)
