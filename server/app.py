@@ -6,7 +6,9 @@ Data (database, recordings) is in server/data/. Sign-up codes: see server/mailer
 """
 
 import hashlib
+import hmac
 import json
+import os
 import re
 import secrets
 import sys
@@ -24,7 +26,7 @@ from flask import Flask, abort, g, jsonify, request, send_file, send_from_direct
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 
 from coach.i18n import LANGS, VOICES, ui  # noqa: E402
-from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker, clock, prizes, config, limits, blocks, mail  # noqa: E402
+from server import bots, cosmetics, credits, db, friends, mock, oauth, mailer, plans, questions, ranked, ranks, rewards, shop, worker, clock, prizes, config, limits, blocks, mail, billing  # noqa: E402
 
 FRONT = ROOT / "front_end"
 SECTIONS = ["fluency", "grammar", "vocabulary", "pronunciation"]
@@ -126,7 +128,7 @@ def _signed_in(uid):
 def current_user():
     uid = _bearer_uid() or session.get("uid")
     u = db.one("SELECT * FROM users WHERE id=?", uid) if uid else None
-    return shop.member_credits(shop.expire(u)) if u else None
+    return shop.member_credits(billing.expire(shop.expire(u))) if u else None
 
 
 # screen -> what friends see (server/friends.py adds "in a match" / "looking for a match" itself)
@@ -201,12 +203,13 @@ def api_version():
 def csrf_guard():
     """State-changing calls must come from our own page: a custom header cannot be sent by another site
     without the browser asking first (CORS), and the session cookie is SameSite=Lax."""
-    if request.method == "POST" and request.path.startswith("/api/") and request.headers.get("X-SC") != "1":
+    if request.method == "POST" and request.path.startswith("/api/") and request.path != "/api/billing/revenuecat" \
+            and request.headers.get("X-SC") != "1":
         abort(403)
 
 
 def user_json(u):
-    return {"username": u["username"], "contact": u["contact"], "contact_type": u["contact_type"],
+    return {"username": u["username"], "store_user": billing.app_user_id(u["id"]), "contact": u["contact"], "contact_type": u["contact_type"],
             "theme": u["theme"], "voice": u["voice"], "lang": u["lang"], "plan": u["plan"],
             "plan_period": u["plan_period"], "plan_renews": u["plan_renews"], "created": u["created"][:10],
             "card": ranked.card(u), "country": u["country"], "credits": u["credits"], "shields": u["shields"], "share_answers": bool(u["share_answers"]),
@@ -774,6 +777,22 @@ def plan_list():
     return jsonify({"plans": plans.public(), "test_mode": True})
 
 
+@app.get("/api/billing/config")
+def billing_config():
+    return jsonify(billing.config())
+
+
+@app.post("/api/billing/revenuecat")
+def billing_revenuecat():
+    """RevenueCat calls this for every store purchase / renewal / cancellation (no cookie: a shared secret)."""
+    secret = os.environ.get("RC_WEBHOOK_AUTH")
+    if not secret or not hmac.compare_digest(request.headers.get("Authorization", ""), secret):
+        abort(401)
+    result = billing.handle_revenuecat(request.get_json(force=True, silent=True))
+    print("revenuecat:", result, flush=True)
+    return jsonify({"ok": True, "result": result})
+
+
 @app.post("/api/plans/choose")
 @login_required
 def plan_choose():
@@ -875,9 +894,9 @@ def new_recording():
 @login_required
 def pending_recording():
     """The recording still being analysed (Record shows "Analysing" until it is done; one at a time)."""
-    r = db.one("SELECT id, status FROM recordings WHERE user_id=? AND is_mock=0 AND status IN ('queued','running') "
+    r = db.one("SELECT id, status, created FROM recordings WHERE user_id=? AND is_mock=0 AND status IN ('queued','running') "
                "ORDER BY created DESC LIMIT 1", g.user["id"])
-    return jsonify({"id": r["id"] if r else None, "status": r["status"] if r else None})
+    return jsonify({"id": r["id"] if r else None, "status": r["status"] if r else None, "created": r["created"] if r else None})
 
 
 def _own_recording(rec_id):
