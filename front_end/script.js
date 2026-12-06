@@ -223,6 +223,7 @@ async function refreshMe() {
       if (c) { const r = await api("/api/settings", { country: c }); if (r.ok) S.me = r.user; }
     }
     if ((S.me.prizes || []).length) showPrizes(S.me.prizes);
+    if (store("sc-ref") && S.me.privacy_ok && S.view && PUBLIC.has(S.view)) setTimeout(useInvite, 800);
   }
 }
 function seasonLabel(n) { return n >= 1 ? t("season_label", { s: n }) : t("preseason"); }
@@ -425,9 +426,10 @@ function viewCreate() {
     e.preventDefault();
     $("#go").disabled = true;
     const res = await api("/api/auth/create", { username: $("#u").value, password: $("#p") ? $("#p").value : "", password2: $("#p2") ? $("#p2").value : "",
-      lang: S.lang, theme: document.documentElement.dataset.theme });
+      lang: S.lang, theme: document.documentElement.dataset.theme, ref: store("sc-ref") || "" });
     $("#go").disabled = false;
     if (!res.ok) { $("#err").textContent = errText(res); return; }
+    dropInvite();
     S.signup = {};
     await refreshMe();
     go("#/setup");
@@ -1709,7 +1711,7 @@ async function matchWaiting(id) {
   rk.poll = setInterval(async () => {
     m = await api(`/api/ranked/match/${id}`);
     if (!m.id) return;
-    if (m.status === "done") { clearInterval(rk.poll); matchResult(m); fillIcons(app); return; }
+    if (m.status === "done") { clearInterval(rk.poll); m._reveal = true; matchResult(m); fillIcons(app); return; }
     const st = document.getElementById("oppState");
     if (st) st.textContent = oppText(m);
     emotesFrom(m);
@@ -1719,23 +1721,26 @@ async function matchWaiting(id) {
 function matchResult(m) {
   const me = m.players.find((p) => p.me), opp = m.players.find((p) => !p.me);
   const res = me.result || "none";
-  const scoreCell = (p) => p.overall != null ? `<b class="big-score ${cls(p.overall)}">${p.overall}</b>${p.integrity === "cheat" ? `<div><span class="tag bad-tag">${esc(t("not_own_words"))}</span></div>`
+  const scoreCell = (p) => p.overall != null ? `<b class="big-score ${cls(p.overall)}" data-sc="${p.me ? "me" : "opp"}">${p.overall}</b>${p.integrity === "cheat" ? `<div><span class="tag bad-tag">${esc(t("not_own_words"))}</span></div>`
       : p.off_topic ? `<div><span class="tag bad-tag">${esc(t(p.topic === "repeated" ? "repeated" : "off_topic"))}</span></div>` : ""}`
     : `<b class="big-score muted">–</b><div class="muted small">${esc(t(p.error || "ranked_missed", { n: p.error_n }))}</div>`;
   const bars = SECTIONS.map((s) => {
     const a = me.scores ? me.scores[s] : 0, b = opp.scores ? opp.scores[s] : 0;
-    return `<div class="cmp"><span class="${a >= b ? "lead" : ""}">${me.scores ? a : "–"}</span>
+    return `<div class="cmp rv"><span class="${a >= b ? "lead" : ""}">${me.scores ? a : "–"}</span>
       <div class="cmp-bars"><i class="l" style="width:${a / 2}%"></i><i class="r" style="width:${b / 2}%"></i></div>
       <span class="${b > a ? "lead" : ""}">${opp.scores ? b : "–"}</span><div class="cmp-name">${esc(t("sec_" + s))}</div></div>`;
   }).join("");
   const delta = me.rp_delta;
-  if (!m._sounded) {
-    m._sounded = true;
-    const up = me.rank_after && RANKS.findIndex((x) => x[0] === me.rank_after.rank) > RANKS.findIndex((x) => x[0] === me.rank.rank);
-    sfx(up ? "rankup" : res === "win" ? "win" : res === "loss" ? "loss" : "draw");
-  }
+  const finish = () => {
+    if (!m._sounded) {
+      m._sounded = true;
+      const up = me.rank_after && RANKS.findIndex((x) => x[0] === me.rank_after.rank) > RANKS.findIndex((x) => x[0] === me.rank.rank);
+      sfx(up ? "rankup" : res === "win" ? "win" : res === "loss" ? "loss" : "draw");
+    }
+    if (!m._toasted) { m._toasted = true; awardToast(me.new_awards); }
+  };
   render(`<div class="match stack">
-    <div class="result-banner res-${res}">${esc(t(res === "none" ? "no_contest" : "result_" + res))}</div>
+    <div class="result-banner res-${res} rv-late">${esc(t(res === "none" ? "no_contest" : "result_" + res))}</div>
     ${m.kind === "friendly" ? `<div class="notice small">${esc(t("friendly_note"))}</div>` : m.kind === "bot" ? `<div class="notice small">${esc(t("match_note_bot"))}</div>` : ""}
     <div class="vs-row">
       <div class="stack center">${playerCol(me, false, true)}${scoreCell(me)}</div>
@@ -1747,7 +1752,7 @@ function matchResult(m) {
       ${me.audio ? `<audio src="/api/ranked/match/${m.id}/audio" controls preload="none"></audio>` : ""}</div>
     ${me.scores || opp.scores ? `<div class="card">${bars}</div>` : ""}
     ${me.analysis ? `<a class="btn block outline" href="#/analysis/${m.id}">${icon("spark")} ${esc(t("see_analysis"))}</a>` : ""}
-    ${delta != null ? `<div class="card row between">
+    ${delta != null ? `<div class="card row between rv-late">
         <div class="row">${emblem(me.rank_after, 40)}<div><div class="lab" style="font-weight:700">${esc(rankLabel(me.rank_after))}</div>
           <div class="muted small">${me.rp_after} ${esc(t("rp"))}</div></div></div>
         <div class="stack center" style="gap:4px"><b class="${delta >= 0 ? "good" : "bad"}" style="font-size:24px">${delta > 0 ? "+" : ""}${delta} ${esc(t("rp"))}</b>
@@ -1755,12 +1760,12 @@ function matchResult(m) {
     ${me.profanity_warn ? `<div class="notice warn">${esc(t("profanity_warn"))}</div>` : ""}
     ${opp.can_report ? `<div class="card row between" style="gap:10px"><span class="small">${esc(t("report_ask", { name: opp.username }))}</span>
       <button class="btn small danger" id="reportBtn">${esc(t("report"))}</button></div>` : ""}
-    ${(me.new_awards || []).length ? `<div class="card"><div class="card-title">${esc(t("unlocked"))}</div>
+    ${(me.new_awards || []).length ? `<div class="card rv-late"><div class="card-title">${esc(t("unlocked"))}</div>
       ${me.new_awards.map((a) => `<div class="award-new"><span class="hexicon sm r-${a.rarity}">${a.icon}</span> <b>${esc(awardName(a))}</b> <span class="tag">${esc(t(a.kind === "skill" ? "tab_skills" : "tab_achievements"))}</span></div>`).join("")}</div>` : ""}
     <a class="btn block" href="#/match/search">${icon("trophy")} ${esc(t("play_again"))}</a>
     <a class="btn block ghost" href="#/ranked">${esc(t("back_ranked"))}</a>
   </div>`);
-  if (!m._toasted) { m._toasted = true; awardToast(me.new_awards); }
+  if (m._reveal === true) { m._reveal = "done"; revealMatch(me, opp, finish); } else finish();
   const rb = document.getElementById("reportBtn");
   if (rb) rb.onclick = async () => {
     rb.disabled = true;
@@ -1768,6 +1773,36 @@ function matchResult(m) {
     toast(r.ok ? t("reported") : errText(r));
     rb.closest(".card").remove();
   };
+}
+
+// Fresh result (user, 2026-12-06): the four sections open one by one, and both big scores follow the sections
+// opened so far (their average), landing on the real overall score with the last one; then win / loss and RP.
+function countTo(el, to) {
+  const from = Number(el.textContent) || 0, t0 = Date.now();
+  clearInterval(el._count);
+  el._count = setInterval(() => { const f = Math.min(1, (Date.now() - t0) / 450); el.textContent = Math.round(from + (to - from) * f); if (f >= 1) clearInterval(el._count); }, 30);
+}
+async function revealMatch(me, opp, done) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const late = $$(".rv-late"), rows = $$(".cmp.rv");
+  const big = { me: document.querySelector('[data-sc="me"]'), opp: document.querySelector('[data-sc="opp"]') };
+  [...late, ...rows].forEach((e) => e.classList.add("rv-hide"));
+  Object.values(big).forEach((e) => { if (e) e.textContent = "0"; });
+  const sum = { me: 0, opp: 0 };
+  for (let i = 0; i < rows.length; i++) {
+    await wait(i ? 900 : 600);
+    if (!rows[i].isConnected) return;                          // left the page
+    rows[i].classList.remove("rv-hide"); rows[i].classList.add("rv-in");
+    const s = SECTIONS[i];
+    for (const [k, p] of [["me", me], ["opp", opp]]) {
+      sum[k] += p.scores ? p.scores[s] : 0;
+      if (big[k]) countTo(big[k], i === rows.length - 1 ? p.overall : Math.round(sum[k] / (i + 1)));
+    }
+  }
+  await wait(rows.length ? 800 : 0);
+  Object.entries(big).forEach(([k, e]) => { if (e) e.textContent = (k === "me" ? me : opp).overall; });
+  late.forEach((e) => { e.classList.remove("rv-hide"); e.classList.add("rv-in"); });
+  done();
 }
 
 // ------------------------------------------------------------------ statistics (profile)
@@ -1926,6 +1961,11 @@ async function viewFriends() {
     <div class="stack">
       <div class="search-box">${icon("search")}<input class="input" id="q" placeholder="${esc(t("search_players"))}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
       <div id="results"></div>
+      <div class="card invite-card"><div class="card-title">${esc(t("invite_title"))}</div>
+        <p class="muted small">${esc(t("invite_sub"))}</p>
+        <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn small" id="invFriend">${icon("users")} ${esc(t("invite_friend_btn"))}</button>
+          <button class="btn small outline" id="invBattle">${icon("trophy")} ${esc(t("invite_battle_btn"))}</button></div></div>
       ${d.challenges.length ? `<div class="card"><div class="card-title">${esc(t("challenges_in"))}</div>
         ${d.challenges.map((ch) => friendRow(ch.from, `<button class="btn small" data-chacc="${ch.id}">${esc(t("accept"))}</button><button class="btn small ghost" data-chdec="${ch.id}">✕</button>`)).join("")}</div>` : ""}
       ${d.incoming.length ? `<div class="card"><div class="card-title">${esc(t("friend_requests"))}</div>
@@ -1938,6 +1978,9 @@ async function viewFriends() {
         ${d.outgoing.map((c) => friendRow(c, relationButtons(c.username, "sent"))).join("")}</div>` : ""}
     </div>`);
   bindFriendButtons(app, viewFriends);
+  $("#invFriend").onclick = () => shareInvite(false);
+  $("#invBattle").onclick = () => shareInvite(true);
+  if (S.me) S.me.friend_requests = d.incoming.length;
   $$("[data-chacc]").forEach((b) => b.onclick = () => answerChallenge(b.dataset.chacc, true));
   $$("[data-chdec]").forEach((b) => b.onclick = async () => { await answerChallenge(b.dataset.chdec, false); viewFriends(); });
   let timer;
@@ -2061,7 +2104,7 @@ async function viewProfile() {
           ${m.display_name ? `<div class="muted small real-name">${esc(m.display_name)}</div>` : ""}
           <div class="prank">${emblem(c.rank, 20)}<span>${esc(rankLabel(c.rank))} · ${c.rank.rp} ${esc(t("rp"))}</span></div>
           <div class="skills-row">${skillChips(c.skills)}</div>
-          <a class="btn small ghost" href="#/friends" style="margin-top:10px">${icon("users")} ${esc(t("friends"))}</a></div>
+          <a class="btn small ghost has-dot" href="#/friends" style="margin-top:10px">${icon("users")} ${esc(t("friends"))}${m.friend_requests ? `<i class="req-dot" title="${esc(t("friend_requests"))}"></i>` : ""}</a></div>
       </div>
       <div class="seg" id="ptabs">${tabs.map(([k, l]) => `<button data-v="${k}" class="${k === profileTab ? "on" : ""}">${esc(t(l))}</button>`).join("")}</div>
       <div id="ptab"><div class="splash" style="min-height:200px"><div class="spinner"></div></div></div>
@@ -2451,12 +2494,14 @@ const LEARN = [["en", "🇬🇧", "English", true], ["ko", "🇰🇷", "한국�
 // mock-test texts: "mock_title" (IELTS) or "mock_title_ko" / "_es" / "_de" / "_ja" (TOPIK, DELE, Goethe, JLPT)
 const mockKey = (k, lang) => (lang && lang !== "en" ? `${k}_${lang}` : k);
 // ------------------------------------------------------------------ mailbox (server/mail.py)
-const MAIL_ICON = { plan_end: "spark", plan_cancel: "spark", billing_issue: "lock", plan: "spark", item: "bag", block: "lock", prize: "trophy", support: "mail", gift: "bag" };
+const MAIL_ICON = { invite: "users", invited: "users", plan_end: "spark", plan_cancel: "spark", billing_issue: "lock", plan: "spark", item: "bag", block: "lock", prize: "trophy", support: "mail", gift: "bag" };
 function mailText(m) {
   const p = m.params || {};
   if (m.kind === "support" || m.kind === "gift") return [m.title || t("mail_support_title"), m.body || ""];
   if (m.kind === "plan") return [t("mail_plan_title", { plan: planName(p.plan) }), t("mail_plan_body", { plan: planName(p.plan), date: p.renews ? fmtDate(p.renews) : "" })];
   if (m.kind === "item") return [t("mail_item_title"), p.shop ? t("shop_" + p.item) : t("mail_item_body")];
+  if (m.kind === "invite") return [t("mail_invite_title"), t("mail_invite_body", { name: p.name, n: m.credits })];
+  if (m.kind === "invited") return [t("mail_invited_title"), t("mail_invited_body", { name: p.name, n: m.credits })];
   if (m.kind === "plan_end") return [t("mail_plan_end_title", { plan: planName(p.plan) }), t("mail_plan_end_body")];
   if (m.kind === "plan_cancel") return [t("mail_plan_cancel_title"), t("mail_plan_cancel_body", { date: p.until ? fmtDate(p.until) : "-" })];
   if (m.kind === "billing_issue") return [t("mail_billing_title"), t("mail_billing_body")];
@@ -2844,12 +2889,43 @@ function mockSend(T) {
 }
 
 // ------------------------------------------------------------------ start
+// Invite links (user, 2026-12-06): speakoffapp.com/?ref=<username> (friend) or &battle=1 (friendly battle).
+(function keepInvite() {
+  const q = new URLSearchParams(location.search), ref = q.get("ref");
+  if (!ref || !/^[A-Za-z0-9_]{3,20}$/.test(ref)) return;
+  store("sc-ref", ref); store("sc-battle", q.get("battle") ? "1" : "");
+  history.replaceState(null, "", location.pathname + location.hash);
+})();
+function dropInvite() { try { localStorage.removeItem("sc-ref"); localStorage.removeItem("sc-battle"); } catch (e) { /* private mode */ } }
+async function useInvite() {
+  const ref = store("sc-ref");
+  if (!ref || !S.me || !S.me.privacy_ok) return;
+  const battle = store("sc-battle") === "1";
+  dropInvite();
+  if (ref === S.me.username) return;
+  const r = await api("/api/friends/invite", { ref });
+  if (!r.ok) return;
+  toast(t(battle ? "invite_battle_now" : "invite_now_friends", { name: r.username }), 4000);
+  go(battle ? `#/u/${encodeURIComponent(r.username)}` : "#/friends");
+}
+function inviteUrl(battle) { return `${location.origin}/?ref=${encodeURIComponent(S.me.username)}${battle ? "&battle=1" : ""}`; }
+async function shareInvite(battle) {
+  const url = inviteUrl(battle), text = t(battle ? "invite_battle_text" : "invite_text", { name: S.me.username });
+  if (navigator.share) {
+    try { await navigator.share({ title: "Speakoff", text, url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast(t("link_copied")); }
+  catch (e) { toast(url, 6000); }
+}
+
 (async function start() {
   fillIcons(document.body);
   await setLang(guessLang());
   await refreshMe();
   await route();
   if (S.me) queueRestore();
+  await useInvite();
   setInterval(checkChallenges, 8000);
   setTimeout(checkChallenges, 1500);
   setTimeout(checkDailyReward, 4000);

@@ -277,6 +277,7 @@ USER_COLUMNS = {
     "bot_goal": "INTEGER",
     "plan_source": "TEXT",                          # where a paid plan comes from: store | web | gift | credits (server/billing.py)
     "bot_season_matches": "INTEGER NOT NULL DEFAULT 0",   # bot: ranked matches in its history this season                          # bot: the RP it climbs to by the end of each season
+    "referred_by": "INTEGER",                       # the player whose invite link brought this one (server/friends.py)
     "has_password": "INTEGER NOT NULL DEFAULT 1",  # 0 = made with Google / Apple and no password set yet                             # ISO 3166 code (e.g. KR, UZ) for the national leaderboard                           # for "online" in the friends list
 }
 

@@ -1065,3 +1065,11 @@ a.linkbtn.center { display: block; text-align: center; margin-top: 4px; }
 
 .board-gap { text-align: center; color: var(--muted); font-size: 20px; letter-spacing: 4px; padding: 6px 0; }   /* top list … places around me */
 .board-row .pos { min-width: 30px; }
+
+/* match result shown step by step (revealMatch) */
+.rv-hide { visibility: hidden; opacity: 0; }
+.rv-in { animation: pop .45s cubic-bezier(.2, 1.4, .4, 1); }
+
+/* Friends button: yellow dot = a friend request is waiting */
+.has-dot { position: relative; overflow: visible !important; }
+.req-dot { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #F5C518; border: 2px solid var(--bg); box-shadow: 0 0 8px rgba(245, 197, 24, .7); }
