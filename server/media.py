@@ -47,6 +47,16 @@ def _decode(srcs, max_seconds):
     return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
 
 
+def _highpass(x):
+    """Cut the rumble under ~90 Hz (traffic, wind, handling noise; no speech lives there) before turning up:
+    otherwise street noise sets the gain and drowns the voice (user, 2026-12-09)."""
+    try:
+        from scipy.signal import butter, sosfilt
+    except ImportError:
+        return x
+    return sosfilt(butter(4, 90, "highpass", fs=48000, output="sos"), x).astype(np.float32)
+
+
 def _level(x):
     """Turn quiet recordings up (user, 2026-12-03: low-voice / whispered answers were not recognised).
     The gain is set from the loud 10% of 50 ms windows (the speech, not the pauses) and the result is soft-limited."""
@@ -83,11 +93,11 @@ def _encode(x, dst):
 def to_audio(src, dst, max_seconds):
     """Keep only the sound (mono Opus in .ogg, 32 kbit/s), cut at max_seconds, quiet speech turned up. Videos become
     audio files like this right after analysis, which saves ~95% of the storage."""
-    _encode(_level(_decode([src], max_seconds)), dst)
+    _encode(_level(_highpass(_decode([src], max_seconds))), dst)
 
 
 def join_audio(srcs, dst, max_seconds):
     """Several recordings (the parts of a mock test) -> one mono Opus .ogg, in order, cut at max_seconds."""
-    x = _level(_decode(srcs, max_seconds))
+    x = _level(_highpass(_decode(srcs, max_seconds)))
     _encode(x, dst)
     return len(x) / 48000

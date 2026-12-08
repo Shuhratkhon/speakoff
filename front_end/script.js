@@ -101,15 +101,21 @@ function toast(msg, ms = 2600) {
 }
 function errText(res) { return res && res.error ? t(res.error, res.params) : t("err_network"); }
 
-async function api(path, body, method) {
+// Fast menu switching (user, 2026-12-09): a page waits for its data, then draws itself. If the user already went
+// to another page meanwhile, the old page must NOT draw over the new one. So a page load (GET) started before the
+// last navigation never answers: the old page's code simply stops there. bg = background checks, never stopped.
+const STALE = new Promise(() => {});
+async function api(path, body, method, bg) {
   const opts = { method: method || (body ? "POST" : "GET"), headers: { "X-SC": "1", "X-Act": S.view || "" }, credentials: "same-origin" };
   if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const nav = navDepth, page = opts.method === "GET" && !bg && !path.startsWith("/api/me") && !path.startsWith("/api/i18n");
   try {
     const r = await fetch(path, opts);
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && path !== "/api/me") { S.me = null; go("#/welcome"); }
+    if (page && nav !== navDepth) return STALE;
     return data;
-  } catch (e) { return { ok: false, error: "err_network" }; }
+  } catch (e) { return page && nav !== navDepth ? STALE : { ok: false, error: "err_network" }; }
 }
 
 function setTheme(theme) {
@@ -1464,7 +1470,7 @@ function queueRun(waited = 0) {
   clearInterval(Q.poll); clearInterval(Q.tick);
   Q.tick = setInterval(queueDraw, 500);
   Q.poll = setInterval(async () => {
-    const st = await api("/api/ranked/queue");
+    const st = await api("/api/ranked/queue", null, null, true);
     if (!Q.on) return;
     if (st.state === "found") {
       queueStop(); rk.keep = true; sfx("found");
@@ -1525,7 +1531,7 @@ async function matchSearch() {
   page();
 }
 async function queueRestore() {
-  const st = await api("/api/ranked/queue");
+  const st = await api("/api/ranked/queue", null, null, true);
   if (st.state === "searching") queueRun(st.waited || 0);
   else if (st.state === "found" && S.view !== "match") { toast(t("match_found")); go(`#/match/${st.match}`); }
 }
@@ -2040,7 +2046,7 @@ async function checkDailyReward() {
   if (!S.me || !notifyOn()) return;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: APP_TZ });
   if (store("sc-daily-notified") === today) return;
-  const h = await api("/api/home");
+  const h = await api("/api/home", null, null, true);
   if (h.calendar && h.calendar.can_claim) {
     store("sc-daily-notified", today);
     notify("Speakoff", t("notif_daily"), "#/home");
@@ -2048,7 +2054,7 @@ async function checkDailyReward() {
 }
 async function checkChallenges() {
   if (!S.me || /^#\/(match|challenge)/.test(location.hash) || document.getElementById("chBanner")) return;
-  const r = await api("/api/challenges/pending");
+  const r = await api("/api/challenges/pending", null, null, true);
   const ch = (r.challenges || []).find((c) => !seenChallenges.has(c.id));
   if (!ch) return;
   seenChallenges.add(ch.id);

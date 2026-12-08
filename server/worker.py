@@ -242,6 +242,12 @@ def _warm_up():
     try:
         from coach import grammar, pronunciation, rate, transcribe  # noqa: F401  (loading = importing)
         grammar._load()
+        # the topic check and the voice check were loaded by the FIRST answer after each restart: +60-80 s for
+        # that player (measured on the VPS, 2026-12-09); load them now too (plenty of RAM on the server)
+        from coach import anticheat, topic
+        topic._load()
+        anticheat._load_sv()
+        transcribe._multilingual()
         print("models loaded")
     except Exception:
         traceback.print_exc()
