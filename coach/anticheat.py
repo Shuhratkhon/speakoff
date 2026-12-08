@@ -30,6 +30,7 @@ SMOOTH_SPS = {"en": 4.2, "ko": 4.8, "es": 4.5, "de": 4.6, "ja": 6.5}           #
 # almost no fillers 5.2 morae/s (natives reading ~7)
 VOICE_MIN, MIN_PRINTS, MAX_PRINTS = 0.88, 3, 10
 JUMP, MIN_HISTORY = 25, 5
+THINKING_PM = 2.0            # mid-phrase or long (2 s+) pauses a minute that show the answer is not read
 SV_MODEL = "microsoft/wavlm-base-plus-sv"
 
 _lock = threading.Lock()
@@ -116,9 +117,17 @@ def check(d, audio_path, overall, earlier_prints=(), earlier_scores=(), use_voic
     # count for high scores, where cheating pays off; a replayed file or another voice is always checked
     if overall < SCRIPT_CHECK_MIN:
         out["ai_text"] = out["too_smooth"] = False
+    # (user, 2026-12-09: a friend who "just talks like that", with thinking pauses, was called a reader)
+    # Reading aloud pauses at commas and full stops; thinking pauses fall INSIDE a phrase ("I went to the ... market")
+    # or are long. Several of those a minute = the answer is being made up while speaking: never "read from a script".
+    think = (fl.get("mid_phrase_pauses") or 0) + (fl.get("long_pauses") or 0)
+    out["thinking_pm"] = round(60 * think / dur, 1) if "mid_phrase_pauses" in fl else None
+    if out["thinking_pm"] is not None and out["thinking_pm"] >= THINKING_PM:
+        out["ai_text"] = out["too_smooth"] = False
     script = out["ai_text"] and out["too_smooth"]
     if out["replay"] or out["voice_mismatch"] or script or (out["jump"] and (out["ai_text"] or out["too_smooth"])):
         out["verdict"] = "cheat"
+        out["reason"] = ("replay" if out["replay"] else "voice" if out["voice_mismatch"] else "script")
     elif out["ai_text"] or out["too_smooth"]:
         out["verdict"] = "tip"
     else:

@@ -42,6 +42,7 @@ def summary(d, sections):
     t = d.get("topic") or {}
     res["topic_verdict"] = t.get("verdict")
     res["integrity"] = (d.get("integrity") or {}).get("verdict")
+    res["integrity_reason"] = (d.get("integrity") or {}).get("reason")
     if res["integrity"] == "cheat":
         from coach import topic
         res["overall"] = min(res["overall"], topic.OFF_CAP)
@@ -248,6 +249,9 @@ def _warm_up():
         topic._load()
         anticheat._load_sv()
         transcribe._multilingual()
+        from coach import korean_grammar
+        if korean_grammar.KEEP_LOADED:       # ko/es/de/ja grammar model (7 GB): kept loaded on the server
+            korean_grammar._load()
         print("models loaded")
     except Exception:
         traceback.print_exc()

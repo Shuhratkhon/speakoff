@@ -761,5 +761,7 @@
   "mock_history_ja": "JLPT Speaking (пробный)",
   "jlpt_speaking": "JLPT Говорение",
   "err_voice_required": "Чтобы продолжить, согласитесь на голосовой отпечаток.",
-  "err_privacy_needed": "Сначала примите Политику конфиденциальности."
+  "err_privacy_needed": "Сначала примите Политику конфиденциальности.",
+  "cheat_note_replay": "This exact recording was already sent before, so the overall score is capped at 40. Record a new answer to get a full score.",
+  "cheat_note_voice": "This voice does not match your earlier recordings, so the overall score is capped at 40."
 }
