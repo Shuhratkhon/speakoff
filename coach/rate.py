@@ -63,7 +63,7 @@ def analyse(path, fresh=False, video=None, cache=True, max_seconds=None, lang="e
         "mtime": p.stat().st_mtime, "duration": stats["duration"], "n_words": len(words),
         "text": " ".join(w["word"] for w in kept),
         "fluency": {"score": f_score, "formula": f_formula, "model": m_flu, "parts": f_parts, **{k: stats[k] for k in
-                    ("syllables_per_sec", "pause_percent", "mlr")},
+                    ("syllables_per_sec", "pause_percent", "mlr", "mid_phrase_pauses", "long_pauses", "speed_variation")},
                     "fillers": len(stats["fillers"]), "repairs": len(stats["repetitions"]) + len(stats["self_corrections"])},
         "grammar_results": g_res,
         "delivery": None,

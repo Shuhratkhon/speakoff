@@ -84,7 +84,7 @@ def analyse(path, lang, video=None, max_seconds=None):
         "lang": lang, "mtime": Path(path).stat().st_mtime, "duration": stats["duration"], "n_words": len(words),
         "text": sep.join(w["word"] for w in kept).strip(),
         "fluency": {"score": f_score, "formula": f_score, "model": None, "parts": f_parts,
-                    **{k: stats[k] for k in ("syllables_per_sec", "pause_percent", "mlr")},
+                    **{k: stats[k] for k in ("syllables_per_sec", "pause_percent", "mlr", "mid_phrase_pauses", "long_pauses", "speed_variation")},
                     "fillers": len(stats["fillers"]), "repairs": len(stats["repetitions"]) + len(stats["self_corrections"])},
         "grammar_results": [], "pronunciation": None, "delivery": None,
     }

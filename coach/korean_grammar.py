@@ -114,6 +114,36 @@ def correct(sentence, system=None, shots=None):
     return got or sentence
 
 
+def correct_many(sentences, system=None, shots=None, batch=8):
+    """correct() for many sentences at once (2026-12-09): on CPU each new word costs one read of the whole model,
+    so 8 sentences together take about as long as 1-2 alone (one by one: ~17 s a sentence on the VPS)."""
+    import torch
+    if not sentences:
+        return []
+    m = _load()
+    tok = m["tok"]
+    kw = {"enable_thinking": False} if "Qwen3" in MODEL else {}
+    head = [{"role": "system", "content": system or SYSTEM}]
+    for a, b in (shots or SHOTS):
+        head += [{"role": "user", "content": a}, {"role": "assistant", "content": b}]
+    prompts = [tok.apply_chat_template(head + [{"role": "user", "content": x}], tokenize=False,
+                                       add_generation_prompt=True, **kw) for x in sentences]
+    side = tok.padding_side
+    tok.padding_side = "left"                       # generation continues from the right end of every row
+    out = []
+    try:
+        for i in range(0, len(prompts), batch):
+            x = tok(prompts[i:i + batch], return_tensors="pt", padding=True)
+            with torch.no_grad():
+                ids = m["model"].generate(**x, max_new_tokens=80, do_sample=False, pad_token_id=tok.pad_token_id)
+            for row, sent in zip(ids, sentences[i:i + batch]):
+                got = tok.decode(row[x.input_ids.shape[1]:], skip_special_tokens=True).strip().split("\n")[0].strip()
+                out.append(got or sent)
+    finally:
+        tok.padding_side = side
+    return out
+
+
 def logprob(text):
     """Total log-probability of a sentence under the same model (higher = more natural); used as a language-model
     check for languages without Kiwi (coach/foreign_grammar.py)."""
@@ -219,11 +249,9 @@ def check_text(text):
 def _check_text(text):
     from coach.korean_lex import kiwi
     results = []
-    for s in kiwi().split_into_sents(text):
-        sent = s.text.strip()
-        if len(_norm(sent)) < 4:
-            continue
-        fixed = correct(sent)
+    sents = [x.text.strip() for x in kiwi().split_into_sents(text)]
+    sents = [x for x in sents if len(_norm(x)) >= 4]
+    for sent, fixed in zip(sents, correct_many(sents)):
         ratio = difflib.SequenceMatcher(a=_norm(sent), b=_norm(fixed)).ratio()
         if _norm(fixed) == _norm(sent) or ratio < 1 - MAX_CHANGE or not trusted(sent, fixed):
             results.append({"original": sent, "corrected": sent, "mistakes": []})

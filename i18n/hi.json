@@ -761,5 +761,7 @@
   "mock_history_ja": "JLPT स्पीकिंग मॉक",
   "jlpt_speaking": "JLPT स्पीकिंग",
   "err_voice_required": "जारी रखने के लिए आवाज़ फ़िंगरप्रिंट पर सहमति दें।",
-  "err_privacy_needed": "पहले गोपनीयता नीति पर सहमति दें।"
+  "err_privacy_needed": "पहले गोपनीयता नीति पर सहमति दें।",
+  "cheat_note_replay": "This exact recording was already sent before, so the overall score is capped at 40. Record a new answer to get a full score.",
+  "cheat_note_voice": "This voice does not match your earlier recordings, so the overall score is capped at 40."
 }

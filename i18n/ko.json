@@ -685,7 +685,7 @@
   "password_reset_done": "비밀번호가 변경되었고 로그인되었어요.",
   "err_no_email_account": "이 계정에는 이메일이 없어요. Google 또는 Apple로 로그인해 주세요.",
   "rec_plan_max": "내 플랜은 최대 {max}까지 녹음할 수 있어요.",
-  "cheat_note": "이 답변은 원고를 읽었거나 다른 사람이 말한 것처럼 들려서 전체 점수가 최대 40점으로 제한됐어요.",
+  "cheat_note": "이 답변은 대본을 읽은 것처럼 들려서 종합 점수가 40점으로 제한되었어요.",
   "cheat_tip": "팁: 써 둔 글을 읽지 말고 친구에게 말하듯 자기 말로 답해 보세요.",
   "not_own_words": "본인 답변 아님",
   "topik_speaking": "TOPIK 말하기",
@@ -761,5 +761,7 @@
   "mock_history_ja": "JLPT 말하기 모의고사",
   "jlpt_speaking": "JLPT 말하기",
   "err_voice_required": "계속하려면 음성 지문에 동의해 주세요.",
-  "err_privacy_needed": "먼저 개인정보 처리방침에 동의해 주세요."
+  "err_privacy_needed": "먼저 개인정보 처리방침에 동의해 주세요.",
+  "cheat_note_replay": "이 녹음은 이미 전에 보낸 것과 똑같아서 종합 점수가 40점으로 제한되었어요. 새로 녹음하면 정상 점수를 받을 수 있어요.",
+  "cheat_note_voice": "이 목소리가 이전 녹음과 달라서 종합 점수가 40점으로 제한되었어요."
 }

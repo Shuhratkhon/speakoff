@@ -968,7 +968,7 @@ async function viewResult(id, ranked) {
       ${r.is_mock && lv.ielts_parts ? `<div class="card"><div class="card-title">${esc(t("ielts"))}</div><div class="ielts-parts">
         ${SECTIONS.map((s) => `<div><b>${esc(lv.ielts_parts[s])}</b><span>${esc(t("sec_" + s))}</span></div>`).join("")}</div></div>` : ""}
       ${r.profanity ? `<div class="notice bad">${esc(t("profanity_note"))}</div>` : ""}
-      ${r.integrity === "cheat" ? `<div class="notice bad">${esc(t("cheat_note"))}</div>`
+      ${r.integrity === "cheat" ? `<div class="notice bad">${esc(t({ replay: "cheat_note_replay", voice: "cheat_note_voice" }[r.integrity_reason] || "cheat_note"))}</div>`
         : r.integrity === "tip" ? `<div class="notice warn">${esc(t("cheat_tip"))}</div>` : ""}
       ${r.topic === "repeated" ? `<div class="notice bad">${esc(t("repeated_note"))}</div>`
         : r.off_topic ? `<div class="notice bad">${esc(t("off_topic_note"))}</div>`

@@ -250,19 +250,18 @@ def _sent_texts(text, lang):
 
 def _check_text(text, lang):
     results = []
-    for sent in _sent_texts(text, lang):
-        if len(_norm(sent)) < (4 if lang == "ja" else 8):
-            continue
-        fixed = kg.correct(sent, SYSTEM[lang], SHOTS[lang])
+    sents = [x for x in _sent_texts(text, lang) if len(_norm(x)) >= (4 if lang == "ja" else 8)]
+    fixes = kg.correct_many(sents, SYSTEM[lang], SHOTS[lang])         # all sentences at once (2026-12-09)
+    cand = []
+    for sent, fixed in zip(sents, fixes):
         if DEBUG and _norm(fixed) != _norm(sent):
             print(f"    [model] {fixed} | gain {kg.logprob(fixed) - kg.logprob(sent):.1f}", flush=True)
         ratio = difflib.SequenceMatcher(a=_norm(sent), b=_norm(fixed)).ratio()
-        ok = _norm(fixed) != _norm(sent) and ratio >= 1 - MAX_CHANGE and trusted(sent, fixed, lang)
-        if ok:                                        # the model must accept its own correction
-            again = kg.correct(fixed, SYSTEM[lang], SHOTS[lang])
-            ok = _norm(again) == _norm(fixed)
-            if DEBUG and not ok:
-                print(f"    [second pass changed it again] {again}", flush=True)
+        cand.append(_norm(fixed) != _norm(sent) and ratio >= 1 - MAX_CHANGE and trusted(sent, fixed, lang))
+    todo = [f for f, c in zip(fixes, cand) if c]      # the model must accept its own correction (second pass)
+    again = iter(kg.correct_many(todo, SYSTEM[lang], SHOTS[lang]))
+    for sent, fixed, c in zip(sents, fixes, cand):
+        ok = c and _norm(next(again)) == _norm(fixed)
         if not ok:
             results.append({"original": sent, "corrected": sent, "mistakes": []})
             continue

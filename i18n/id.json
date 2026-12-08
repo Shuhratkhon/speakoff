@@ -761,5 +761,7 @@
   "mock_history_ja": "Simulasi JLPT Speaking",
   "jlpt_speaking": "JLPT Berbicara",
   "err_voice_required": "Setujui sidik suara untuk melanjutkan.",
-  "err_privacy_needed": "Setujui Kebijakan Privasi terlebih dahulu."
+  "err_privacy_needed": "Setujui Kebijakan Privasi terlebih dahulu.",
+  "cheat_note_replay": "This exact recording was already sent before, so the overall score is capped at 40. Record a new answer to get a full score.",
+  "cheat_note_voice": "This voice does not match your earlier recordings, so the overall score is capped at 40."
 }
