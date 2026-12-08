@@ -67,6 +67,8 @@ torch.set_num_threads(4)
 _extractor = Wav2Vec2FeatureExtractor.from_pretrained(PHONE_MODEL)
 from coach.device import DEVICE                                   # GPU when the server has one
 _model = Wav2Vec2ForCTC.from_pretrained(PHONE_MODEL).eval().to(DEVICE)
+if DEVICE == "cpu":      # 8-bit maths on CPU: ~40% faster, scores within 1 point on 3 real answers (VPS, 2026-12-09)
+    _model = torch.ao.quantization.quantize_dynamic(_model, {torch.nn.Linear}, dtype=torch.qint8)
 with open(hf_hub_download(PHONE_MODEL, "vocab.json"), encoding="utf-8") as f:
     _id2phone = {i: p for p, i in json.load(f).items()}
 

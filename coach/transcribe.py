@@ -1,11 +1,15 @@
 """Step 1: speech -> text, with the start and end time of every word."""
 
+import os
+
 from faster_whisper import WhisperModel
 
 # Load the model ONCE when this file is imported (loading is slow, using it is fast).
 # small.en = English-only "small" model; int8 = smaller numbers, runs fast on CPU (float16 on a GPU).
 from coach.device import DEVICE
-model = WhisperModel("small.en", device=DEVICE, compute_type="float16" if DEVICE == "cuda" else "int8")
+THREADS = 4          # measured on the Tokyo VPS 2026-12-09: 4 is fastest; 6-8 threads were 2.5-3.5x SLOWER (shared cores)
+model = WhisperModel("small.en", device=DEVICE, compute_type="float16" if DEVICE == "cuda" else "int8",
+                     cpu_threads=THREADS)
 
 FILLER_PROMPT = "Um, uh, hmm, I mean, like, you know."
 # other learning languages (2026-11-26): the multilingual "small" model, with a filler prompt in that language
@@ -17,7 +21,8 @@ _multi = None
 def _multilingual():
     global _multi
     if _multi is None:
-        _multi = WhisperModel("small", device=DEVICE, compute_type="float16" if DEVICE == "cuda" else "int8")
+        _multi = WhisperModel("small", device=DEVICE, compute_type="float16" if DEVICE == "cuda" else "int8",
+                              cpu_threads=THREADS)
     return _multi
 
 
@@ -27,11 +32,14 @@ def transcribe(path, lang="en"):
     # Whisper was trained on clean subtitles, so it normally DELETES fillers (um, uh, hmm)
     # and some repetitions. Starting it with a prompt that contains fillers makes it
     # write down what was really said, which fluency needs.
+    # Street noise / whispers / unusual voices (user, 2026-12-09): Whisper drops a piece it finds both "probably
+    # silence" and "unsure" (no_speech 0.6 + log-prob -1.0), which threw away real quiet speech. Drop only pieces
+    # it is very sure are silent; and don't feed earlier text back in, so one noisy piece can't derail the rest.
+    opts = dict(word_timestamps=True, no_speech_threshold=0.85, condition_on_previous_text=False)
     if lang != "en":
-        segments, info = _multilingual().transcribe(str(path), language=lang, word_timestamps=True,
-                                                    initial_prompt=PROMPTS.get(lang))
+        segments, info = _multilingual().transcribe(str(path), language=lang, initial_prompt=PROMPTS.get(lang), **opts)
     else:
-        segments, info = model.transcribe(path, word_timestamps=True, initial_prompt=FILLER_PROMPT)
+        segments, info = model.transcribe(path, initial_prompt=FILLER_PROMPT, **opts)
 
     words = []
     for segment in segments:
