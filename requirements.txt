@@ -28,3 +28,11 @@ edge-tts==7.3.1
 requests==2.34.2
 PyJWT[crypto]==2.10.1          # Sign in with Apple (token check)
 sentence-transformers==6.3.0   # off-topic check (coach/topic.py); needs transformers 5
+# other learning languages (missing on the Tokyo VPS until 2026-12-09: ko/ja/es/de analyses failed)
+kiwipiepy==0.25.1              # Korean
+kiwipiepy_model==0.25.0
+fugashi==1.5.2                 # Japanese
+unidic-lite==1.0.8
+wordfreq==3.1.1
+es_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/es_core_news_sm-3.8.0/es_core_news_sm-3.8.0-py3-none-any.whl
+de_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl
