@@ -662,8 +662,6 @@
   "off_topic": "Lạc đề",
   "off_topic_note": "Câu trả lời có vẻ không đúng chủ đề câu hỏi, nên điểm tổng tối đa là 40.",
   "partial_note": "Một phần câu trả lời đi lệch khỏi câu hỏi. Hãy giữ mọi phần liên quan đến câu hỏi.",
-  "repeated": "Câu trả lời lặp lại",
-  "repeated_note": "Câu trả lời này gần giống câu trả lời của bạn cho một câu hỏi khác, nên điểm tổng tối đa là 40.",
   "max_time": "tối đa {t}",
   "profanity_note": "Vui lòng trả lời lịch sự. Bản ghi này có từ ngữ thô tục.",
   "profanity_warn": "Lần này chỉ là cảnh cáo. Lần sau, từ ngữ thô tục trong trận xếp hạng sẽ bị tính là thua.",

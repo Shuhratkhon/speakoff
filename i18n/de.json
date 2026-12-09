@@ -662,8 +662,6 @@
   "off_topic": "Am Thema vorbei",
   "off_topic_note": "Deine Antwort scheint nicht zur Frage zu passen, daher ist die Gesamtpunktzahl auf 40 begrenzt.",
   "partial_note": "Ein Teil deiner Antwort entfernt sich von der Frage. Versuche, alles mit ihr zu verbinden.",
-  "repeated": "Wiederholte Antwort",
-  "repeated_note": "Diese Antwort ist fast gleich wie eine Antwort auf eine andere Frage, daher ist die Gesamtpunktzahl auf 40 begrenzt.",
   "max_time": "max. {t}",
   "profanity_note": "Bitte ohne Schimpfwörter. In dieser Aufnahme wurden Schimpfwörter gefunden.",
   "profanity_warn": "Diesmal nur eine Warnung. Beim nächsten Mal zählen Schimpfwörter in Ranglistenspielen als Niederlage.",

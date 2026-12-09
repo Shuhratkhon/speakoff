@@ -994,11 +994,10 @@ async function viewResult(id, ranked) {
       </div>
       ${r.is_mock && lv.ielts_parts ? `<div class="card"><div class="card-title">${esc(t("ielts"))}</div><div class="ielts-parts">
         ${SECTIONS.map((s) => `<div><b>${esc(lv.ielts_parts[s])}</b><span>${esc(t("sec_" + s))}</span></div>`).join("")}</div></div>` : ""}
-      ${r.profanity ? `<div class="notice bad">${esc(t("profanity_note"))}</div>` : ""}
+      ${r.profanity ? `<div class="notice bad">${esc(t("profanity_note"))} (−${r.profanity_penalty || 5})</div>` : ""}
       ${r.integrity === "cheat" ? `<div class="notice bad">${esc(t({ replay: "cheat_note_replay" }[r.integrity_reason] || "cheat_note"))}</div>`
         : r.integrity === "tip" ? `<div class="notice warn">${esc(t("cheat_tip"))}</div>` : ""}
-      ${r.topic === "repeated" ? `<div class="notice bad">${esc(t("repeated_note"))}</div>`
-        : r.off_topic ? `<div class="notice bad">${esc(t("off_topic_note"))}</div>`
+      ${r.off_topic ? `<div class="notice bad">${esc(t("off_topic_note"))}</div>`
         : r.topic === "partial" ? `<div class="notice warn">${esc(t("partial_note"))}</div>` : ""}
       ${lv.too_short ? `<div class="notice">${esc(t("estimate_note"))}</div>` : ""}
       ${r.trimmed ? `<div class="notice warn">${esc(t("trimmed", { max: mmss(r.max_s) }))}</div>` : ""}
@@ -1759,7 +1758,7 @@ function matchResult(m) {
   const me = m.players.find((p) => p.me), opp = m.players.find((p) => !p.me);
   const res = me.result || "none";
   const scoreCell = (p) => p.overall != null ? `<b class="big-score ${cls(p.overall)}" data-sc="${p.me ? "me" : "opp"}">${p.overall}</b>${p.integrity === "cheat" ? `<div><span class="tag bad-tag">${esc(t("not_own_words"))}</span></div>`
-      : p.off_topic ? `<div><span class="tag bad-tag">${esc(t(p.topic === "repeated" ? "repeated" : "off_topic"))}</span></div>` : ""}`
+      : p.off_topic ? `<div><span class="tag bad-tag">${esc(t("off_topic"))}</span></div>` : ""}`
     : `<b class="big-score muted">–</b><div class="muted small">${esc(t(p.error || "ranked_missed", { n: p.error_n }))}</div>`;
   const bars = SECTIONS.map((s) => {
     const a = me.scores ? me.scores[s] : 0, b = opp.scores ? opp.scores[s] : 0;

@@ -34,7 +34,7 @@ def start(user, kind, lang, max_s):
     sid = uuid.uuid4().hex[:16]
     s = precache.Stream(sid, user["id"], lang, max_s)
     s.kind, s.created = kind, time.time()
-    s.want_vp = bool(user["voice_consent"] == 1)
+    s.want_vp = kind == "match" and user["voice_consent"] == 1    # plain recordings skip the voice check
     DIR.mkdir(parents=True, exist_ok=True)
     s.path = DIR / f"{sid}.webm"
     s.path.write_bytes(b"")
