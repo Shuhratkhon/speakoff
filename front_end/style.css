@@ -536,6 +536,10 @@ body {
 .btn::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.28) 50%, transparent 65%);
   transform: translateX(-120%); transition: transform .6s ease; pointer-events: none; }
 .btn:hover::after { transform: translateX(120%); }
+/* (user, 2026-12-10) iPhone Safari did not clip the parked shine stripe: it stood as a "glass" streak left of the
+   Friends button. Clip it for real (own layer) and give flat buttons no stripe at all. */
+.btn { isolation: isolate; -webkit-transform: translateZ(0); transform: translateZ(0); }
+.btn.ghost::after, .btn.outline::after, .btn.danger::after { content: none; }
 .btn.big::after { animation: sweep 3.2s ease-in-out infinite; }
 @keyframes sweep { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 .hero { background-size: 200% 200%; animation: heroShift 12s ease-in-out infinite; box-shadow: 0 14px 40px rgba(76, 90, 240, .35); }
