@@ -81,9 +81,14 @@ def load_audio(path):
 
 def hear_phonemes(audio, chunk_s=20):
     """Return log-probabilities [frames x 392 phonemes]. Long audio is cut into 20 s pieces to save memory."""
+    from coach import precache
     parts = []
     step = chunk_s * 16000
-    for i in range(0, len(audio), step):
+    done = precache.blocks() if chunk_s == 20 else []     # blocks already heard while the user was recording
+    for k, i in enumerate(range(0, len(audio), step)):
+        if k < len(done) and i + step <= len(audio):
+            parts.append(done[k])
+            continue
         piece = audio[i:i + step]
         if len(piece) < 400:
             break

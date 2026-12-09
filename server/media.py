@@ -57,22 +57,54 @@ def _highpass(x):
     return sosfilt(butter(4, 90, "highpass", fs=48000, output="sos"), x).astype(np.float32)
 
 
-def _level(x):
-    """Turn quiet recordings up (user, 2026-12-03: low-voice / whispered answers were not recognised).
-    The gain is set from the loud 10% of 50 ms windows (the speech, not the pauses) and the result is soft-limited."""
+def gain_of(x):
+    """The volume boost _level() uses for these samples (1.0 = none)."""
     if len(x) < 2400:
-        return x
+        return 1.0
     w = 2400
     n = len(x) // w
     rms = np.sqrt(np.mean(x[:n * w].reshape(n, w) ** 2, axis=1) + 1e-12)
     speech = float(np.percentile(rms, 90))
     if speech <= 1e-5:
-        return x
+        return 1.0
     gain = min(MAX_GAIN, max(1.0, TARGET_RMS / speech))
+    return 1.0 if gain <= 1.05 else gain
+
+
+def _level(x, gain=None):
+    """Turn quiet recordings up (user, 2026-12-03: low-voice / whispered answers were not recognised).
+    The gain is set from the loud 10% of 50 ms windows (the speech, not the pauses) and the result is soft-limited."""
+    gain = gain_of(x) if gain is None else gain
     if gain <= 1.05:
         return x
     y = x * gain
     return np.tanh(y * 1.1) / np.tanh(1.1)          # gentle limiter instead of clipping
+
+
+def decode_partial(src, max_seconds):
+    """Like _decode() for a recording that is still arriving: the incomplete end is skipped, never an error."""
+    chunks, total, limit = [], 0, int(max_seconds * 48000)
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=48000)
+    try:
+        with av.open(str(src)) as inp:
+            for frame in inp.decode(inp.streams.audio[0]):
+                for f in resampler.resample(frame):
+                    a = f.to_ndarray().reshape(-1)
+                    chunks.append(a[:max(0, limit - total)])
+                    total += len(a)
+                if total >= limit:
+                    break
+    except Exception:
+        pass
+    return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+
+
+def prepare(x):
+    """48 kHz samples -> (what the analysis hears, at 16 kHz; the volume boost used): same steps as to_audio()."""
+    from scipy.signal import resample_poly
+    x = _highpass(x)
+    g = gain_of(x)
+    return resample_poly(_level(x, g), 1, 3).astype(np.float32), g
 
 
 def _encode(x, dst):
@@ -93,7 +125,10 @@ def _encode(x, dst):
 def to_audio(src, dst, max_seconds):
     """Keep only the sound (mono Opus in .ogg, 32 kbit/s), cut at max_seconds, quiet speech turned up. Videos become
     audio files like this right after analysis, which saves ~95% of the storage."""
-    _encode(_level(_highpass(_decode([src], max_seconds))), dst)
+    x = _highpass(_decode([src], max_seconds))
+    g = gain_of(x)
+    _encode(_level(x, g), dst)
+    return g
 
 
 def join_audio(srcs, dst, max_seconds):

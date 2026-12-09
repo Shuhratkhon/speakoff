@@ -889,8 +889,46 @@ def new_recording():
            "day, duration, trimmed, src_path, learn_lang) VALUES (?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)",
            rec_id, u["id"], mode, ",".join(chosen), questions.for_day(lang=u["learn_lang"] or "en") if daily else None, int(daily),
            used_bonus, now_iso(), plans.today(), min(length, max_s), int(length > max_s + 0.5), str(src), u["learn_lang"])
+    if request.form.get("stream") and mode == "audio":
+        from server import stream
+        st = stream.take(u, request.form["stream"])
+        if st is not None:
+            worker.STREAMS[rec_id] = st
     worker.submit(rec_id)
     return jsonify({"ok": True, "id": rec_id})
+
+
+# ------------------------------------------------------------------ streaming: the answer arrives while it is spoken
+
+@app.post("/api/stream/start")
+@login_required
+def stream_start():
+    """kind "rec" (Record page) or "match" (a ranked answer); the language and length decide nothing else."""
+    from server import stream
+    body = request.get_json(silent=True) or {}
+    u = g.user
+    if body.get("kind") == "match":
+        m = db.one("SELECT m.lang FROM matches m JOIN match_players p ON p.match_id=m.id WHERE m.id=? AND p.user_id=? "
+                   "AND p.is_ghost=0", body.get("match", ""), u["id"])
+        if m is None:
+            return err("not_found", 404)
+        lang, max_s = m["lang"] or "en", ranked.MAX_S
+    else:
+        lang, max_s = u["learn_lang"] or "en", max(p["max_s"] for p in plans.PLANS.values())
+    return jsonify({"ok": True, "sid": stream.start(u, body.get("kind", "rec"), lang, max_s)})
+
+
+@app.post("/api/stream/<sid>")
+@login_required
+def stream_add(sid):
+    from server import stream
+    data = request.get_data(cache=False)
+    if len(data) > 2 ** 20:
+        return err("too_big", 413)
+    problem = stream.add(g.user, sid, int(request.args.get("off", -1)), data)
+    if problem:
+        return jsonify({"ok": False, "error": problem})
+    return jsonify({"ok": True})
 
 
 @app.get("/api/recordings/pending")
@@ -1223,7 +1261,7 @@ def ranked_answer(match_id):
     f = request.files.get("file")
     if f is None:
         abort(400)
-    problem = ranked.save_answer(g.user, match_id, f)
+    problem = ranked.save_answer(g.user, match_id, f, request.form.get("stream"))
     if problem == "not_found":
         abort(404)
     if problem:

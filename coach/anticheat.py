@@ -64,10 +64,19 @@ def _wav16k(path, seconds=30):
 
 def voiceprint(audio_path):
     """A normalised voice fingerprint (list of floats) from the first 30 s, or None."""
+    from coach import precache
+    done = precache.voiceprint()                  # made while the user was still recording
+    if done is not None:
+        return done
+    return voiceprint_of(_wav16k(audio_path))
+
+
+def voiceprint_of(wav):
+    """The fingerprint of 16 kHz samples (at most the first 30 s are used)."""
     import torch
-    wav = _wav16k(audio_path)
     if wav is None or len(wav) < 16000 * 3:
         return None
+    wav = wav[:30 * 16000]
     sv = _load_sv()
     x = sv["fx"](wav, sampling_rate=16000, return_tensors="pt")
     with torch.no_grad():

@@ -28,6 +28,17 @@ def _multilingual():
 
 def transcribe(path, lang="en"):
     """Return a list of {"word", "start", "end", "probability"} dicts for an audio file."""
+    from coach import precache
+    done, t0 = precache.words_before(lang)        # already transcribed while the user was recording
+    if t0 > 0:
+        from faster_whisper.audio import decode_audio
+        rest = decode_audio(str(path), sampling_rate=16000)[int(t0 * 16000):]
+        return done + (transcribe_audio(rest, lang, offset=t0) if len(rest) >= 8000 else [])
+    return transcribe_audio(path if lang == "en" else str(path), lang)
+
+
+def transcribe_audio(src, lang="en", offset=0.0):
+    """Like transcribe(); src = a file or 16 kHz samples; times are moved by offset seconds."""
     # segments is a generator: the audio is only processed while we loop over it.
     # Whisper was trained on clean subtitles, so it normally DELETES fillers (um, uh, hmm)
     # and some repetitions. Starting it with a prompt that contains fillers makes it
@@ -37,17 +48,17 @@ def transcribe(path, lang="en"):
     # it is very sure are silent; and don't feed earlier text back in, so one noisy piece can't derail the rest.
     opts = dict(word_timestamps=True, no_speech_threshold=0.85, condition_on_previous_text=False)
     if lang != "en":
-        segments, info = _multilingual().transcribe(str(path), language=lang, initial_prompt=PROMPTS.get(lang), **opts)
+        segments, info = _multilingual().transcribe(src, language=lang, initial_prompt=PROMPTS.get(lang), **opts)
     else:
-        segments, info = model.transcribe(path, initial_prompt=FILLER_PROMPT, **opts)
+        segments, info = model.transcribe(src, initial_prompt=FILLER_PROMPT, **opts)
 
     words = []
     for segment in segments:
         for w in segment.words:
             words.append({
                 "word": w.word.strip(),          # Whisper adds a leading space: " hello"
-                "start": round(float(w.start), 2),      # seconds from the beginning
-                "end": round(float(w.end), 2),
+                "start": round(float(w.start) + offset, 2),      # seconds from the beginning
+                "end": round(float(w.end) + offset, 2),
                 "probability": round(float(w.probability), 2),  # how sure Whisper is (0-1)
             })
     return words

@@ -231,7 +231,7 @@ def _create(kind, question, players, lang="en"):
 
 # ------------------------------------------------------------------ answers
 
-def save_answer(user, match_id, f):
+def save_answer(user, match_id, f, stream_id=None):
     """The recorded answer arrives (the browser sends it as soon as the player stops)."""
     from server import media, worker
     m = db.one("SELECT * FROM matches WHERE id=?", match_id)
@@ -250,6 +250,11 @@ def save_answer(user, match_id, f):
     worker.UPLOADS.mkdir(parents=True, exist_ok=True)
     src = worker.UPLOADS / f"m_{match_id}_{p['slot']}{ext}"
     f.save(src)
+    if stream_id:
+        from server import stream
+        st = stream.take(user, stream_id)
+        if st is not None:
+            worker.STREAMS[f"m_{match_id}_{p['slot']}"] = st
     try:
         length = media.duration(src)
     except Exception:
@@ -277,9 +282,12 @@ def analyse_answer(match_id, slot):
     db.run("UPDATE match_players SET status='running' WHERE match_id=? AND slot=?", match_id, slot)
     src = Path(p["src_path"])
     audio = worker.AUDIO / f"m_{match_id}_{slot}.ogg"
+    ctx = None
     try:
         worker.AUDIO.mkdir(parents=True, exist_ok=True)
-        media.to_audio(src, audio, MAX_S)
+        gain = media.to_audio(src, audio, MAX_S)
+        ctx = worker.use_stream(worker.STREAMS.pop(f"m_{match_id}_{slot}", None), audio, gain)
+        ctx.__enter__()                              # parts already done while the player was speaking
         mlang = db.one("SELECT lang FROM matches WHERE id=?", match_id)["lang"]
         d = rate.analyse(audio, cache=False, max_seconds=MAX_S, lang=mlang)
         if d["n_words"] < worker.MIN_WORDS:
@@ -315,6 +323,8 @@ def analyse_answer(match_id, slot):
             error = "failed_sub"
         db.run("UPDATE match_players SET status='failed', error=? WHERE match_id=? AND slot=?", error, match_id, slot)
     finally:
+        if ctx is not None:
+            ctx.__exit__(None, None, None)
         src.unlink(missing_ok=True)
         if audio is not None:
             audio.unlink(missing_ok=True)      # failed answers keep no audio

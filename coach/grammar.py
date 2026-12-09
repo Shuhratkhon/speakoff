@@ -58,13 +58,18 @@ def correct(sentence):
 
 def correct_many(sentences, batch=8):
     """Correct several sentences, 8 at a time (one model call per batch: ~3x faster than one by one, 2026-12-09)."""
-    tokenizer, model = _load()
-    out = []
-    for i in range(0, len(sentences), batch):
-        enc = tokenizer(["grammar: " + x for x in sentences[i:i + batch]], return_tensors="pt", padding=True)
-        ids = model.generate(**enc.to(model.device), max_length=128, num_beams=5)
-        out += tokenizer.batch_decode(ids, skip_special_tokens=True)
-    return out
+    from coach import precache
+    known = {x: precache.memo_get("en", x) for x in sentences}       # corrected while the user was recording
+    todo = list(dict.fromkeys(x for x in sentences if known[x] is None))
+    if todo:
+        tokenizer, model = _load()
+        for i in range(0, len(todo), batch):
+            enc = tokenizer(["grammar: " + x for x in todo[i:i + batch]], return_tensors="pt", padding=True)
+            ids = model.generate(**enc.to(model.device), max_length=128, num_beams=5)
+            for x, y in zip(todo[i:i + batch], tokenizer.batch_decode(ids, skip_special_tokens=True)):
+                known[x] = y
+                precache.memo_put("en", x, y)
+    return [known[x] for x in sentences]
 
 
 def describe(error_type):
