@@ -119,7 +119,7 @@ def check(d, audio_path, overall, earlier_prints=(), earlier_scores=(), use_voic
         c = np.mean(prints, 0)
         c = c / np.linalg.norm(c)
         out["voice"] = round(float(np.dot(vp, c)), 3)
-        out["voice_mismatch"] = out["voice"] < VOICE_MIN
+        # (user, 2026-12-10) a different voice no longer caps the score: similarity kept for information only
     scores = [s for s in earlier_scores if s is not None]
     out["jump"] = len(scores) >= MIN_HISTORY and overall >= statistics.median(scores) + JUMP
     # (user, 2026-12-03) flat, "robotic" speakers were called "read from a script": the text / smoothness signals only
@@ -134,9 +134,9 @@ def check(d, audio_path, overall, earlier_prints=(), earlier_scores=(), use_voic
     if out["thinking_pm"] is not None and out["thinking_pm"] >= THINKING_PM:
         out["ai_text"] = out["too_smooth"] = False
     script = out["ai_text"] and out["too_smooth"]
-    if out["replay"] or out["voice_mismatch"] or script or (out["jump"] and (out["ai_text"] or out["too_smooth"])):
+    if out["replay"] or script or (out["jump"] and (out["ai_text"] or out["too_smooth"])):
         out["verdict"] = "cheat"
-        out["reason"] = ("replay" if out["replay"] else "voice" if out["voice_mismatch"] else "script")
+        out["reason"] = ("replay" if out["replay"] else "script")
     elif out["ai_text"] or out["too_smooth"]:
         out["verdict"] = "tip"
     else:

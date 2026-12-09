@@ -762,6 +762,5 @@
   "jlpt_speaking": "JLPT Speaking",
   "err_voice_required": "Please agree to the voice fingerprint to continue.",
   "err_privacy_needed": "Please agree to the Privacy Policy first.",
-  "cheat_note_replay": "This exact recording was already sent before, so the overall score is capped at 40. Record a new answer to get a full score.",
-  "cheat_note_voice": "This voice does not match your earlier recordings, so the overall score is capped at 40."
+  "cheat_note_replay": "This exact recording was already sent before, so the overall score is capped at 40. Record a new answer to get a full score."
 }
