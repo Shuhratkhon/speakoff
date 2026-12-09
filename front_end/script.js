@@ -1141,6 +1141,7 @@ async function viewProgress() {
   render(`
     <div class="page-head"><h1>${esc(t("progress_title"))}</h1></div>
     <div class="stack">
+      ${langSwitch()}
       <div class="stats4">
         <div class="stat"><b>${d.count}</b><span>${esc(t("recordings_count"))}</span></div>
         <div class="stat"><b class="${d.average != null ? cls(d.average) : ""}">${d.average ?? "–"}</b><span>${esc(t("average"))}</span></div>
@@ -1161,6 +1162,7 @@ async function viewProgress() {
           </div>`).join("") : `<p class="empty">${esc(t("no_history"))}</p>`}
       </div>
     </div>`);
+  bindLangSwitch(viewProgress);
 }
 
 // ------------------------------------------------------------------ ranks, avatars, frames

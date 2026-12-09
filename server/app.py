@@ -1171,9 +1171,10 @@ def progress():
     u = g.user
     full = u["plan"] != "free"
     since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+    lang = u["learn_lang"] or "en"     # (user, 2026-12-10) a separate Progress for each language being learned
     rows = db.all_("SELECT id, created, mode, overall, cefr, ielts, scores, status, is_daily, is_mock, question, sections, learn_lang "
-                   "FROM recordings WHERE user_id=? AND status!='failed' " + ("" if full else "AND created >= ? ") +
-                   "ORDER BY created DESC", *((u["id"],) if full else (u["id"], since)))
+                   "FROM recordings WHERE user_id=? AND status!='failed' AND learn_lang=? " + ("" if full else "AND created >= ? ") +
+                   "ORDER BY created DESC", *((u["id"], lang) if full else (u["id"], lang, since)))
     history = [{"id": r["id"], "created": r["created"], "mode": r["mode"], "overall": r["overall"],
                 "cefr": r["cefr"], "status": r["status"], "is_daily": bool(r["is_daily"]), "is_mock": bool(r["is_mock"]),
                 "learn_lang": r["learn_lang"] or "en", "question": r["question"]} for r in rows]
@@ -1189,8 +1190,13 @@ def progress():
         cats, sounds, levels = Counter(), Counter(), []
         for r in done:
             d = json.loads(db.one("SELECT data FROM recordings WHERE id=?", r["id"])["data"])
-            cats.update(m["category"] for s in d["grammar_results"] for m in s["mistakes"])
-            sounds.update({e: len(ws) for e, _h, ws in d["pronunciation"]["mistakes"]})
+            cats.update(m.get("category") for s in d.get("grammar_results") or [] for m in s.get("mistakes") or [] if m.get("category"))
+            for m in (d.get("pronunciation") or {}).get("mistakes") or []:
+                # English keeps [expected, heard, words]; ko/es/de/ja keep {"expected", "heard", "words", "count"}
+                if isinstance(m, dict):
+                    sounds[m.get("expected")] += m.get("count") or len(m.get("words") or [])
+                else:
+                    sounds[m[0]] += len(m[2])
             if not levels or levels[-1]["cefr"] != r["cefr"]:
                 levels.append({"date": r["created"][:10], "cefr": r["cefr"]})
         out.update({"mistakes": [{"category": feedback.category_name(u["lang"], c), "n": n} for c, n in cats.most_common(5)],

@@ -154,7 +154,9 @@ def _analyse(rec_id):
         audio = AUDIO / f"{rec_id}.ogg"
         gain = media.to_audio(src, audio, max_s)
         video = src if rec["mode"] == "video" and media.has_video(src) else None
-        ctx = use_stream(STREAMS.pop(rec_id, None), audio, gain)    # parts done while the user was recording
+        st = STREAMS.pop(rec_id, None)
+        t0 = time.time()
+        ctx = use_stream(st, audio, gain)    # parts done while the user was recording
         ctx.__enter__()
         d = rate.analyse(audio, video=video, cache=False, max_seconds=max_s, lang=rec["learn_lang"] or "en")
         if d["n_words"] < MIN_WORDS:
@@ -172,6 +174,10 @@ def _analyse(rec_id):
         db.run("UPDATE recordings SET status='done', data=?, audio_path=?, overall=?, cefr=?, ielts=?, scores=? "
                "WHERE id=?", json.dumps(d, ensure_ascii=False), str(audio), res["overall"],
                res["level"]["cefr"], res["level"]["ielts"], json.dumps(res["sections"]), rec_id)
+        # (2026-12-10) one line per analysis: how long it took and how much the stream had done before Stop
+        print(f"analysed {rec_id} {rec['learn_lang']} {rec['duration'] or 0:.0f}s in {time.time() - t0:.0f}s; "
+              f"stream={'none' if st is None else f'{len(st.pieces)} pieces, {len(st.blocks)} blocks, {len(st.memo)} sentences'}",
+              flush=True)
         trim_audios(rec["user_id"])
         try:
             from server import rewards
