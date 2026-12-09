@@ -550,7 +550,8 @@ body {
 .emblem { position: relative; filter: drop-shadow(0 3px 8px rgba(0,0,0,.35)); }
 .emblem::after { content: ""; position: absolute; inset: 0; background: linear-gradient(160deg, rgba(255,255,255,.45), rgba(255,255,255,0) 45%, rgba(0,0,0,.18)); pointer-events: none; }
 .rank-hero { position: relative; overflow: hidden; box-shadow: 0 14px 36px color-mix(in srgb, var(--c) 22%, transparent); }
-.rank-hero::after, .player-card::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+/* (user, 2026-12-10) the sweep on .player-card was drawn stuck as a "glass" streak beside the avatar on iPhone: removed there */
+.rank-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.06) 50%, transparent 65%); animation: sweep 6s ease-in-out infinite; }
 .player-card { position: relative; overflow: hidden; box-shadow: 0 14px 36px color-mix(in srgb, var(--c) 20%, transparent); }
 .cstat { box-shadow: 0 0 22px color-mix(in srgb, var(--c) 28%, transparent), inset 0 0 18px color-mix(in srgb, var(--c) 14%, transparent); }
