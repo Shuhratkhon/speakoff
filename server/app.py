@@ -986,7 +986,7 @@ def result_view(r, lang):
                 "feedback": "", "transcript": d["text"], "camera": None, "repetition": None,
                 "audio": bool(r["audio_path"]) and not r["audio_deleted"], "audio_deleted": bool(r["audio_deleted"]),
                 "keep": plans.KEEP_AUDIOS, "keep_forever": bool(r["keep_forever"]),
-                "integrity": res.get("integrity"), "integrity_reason": res.get("integrity_reason"), "profanity": bool(d.get("profanity")),
+                "integrity": res.get("integrity"), "integrity_reason": res.get("integrity_reason"), "profanity": bool(d.get("profanity")), "profanity_penalty": d.get("profanity_penalty"),
                 "off_topic": bool(res.get("off_topic")), "topic": res.get("topic_verdict")}
     acc, per100, clean = grammar.grammar_score(d["grammar_results"], d["n_words"])
     g_total, range_score = level.grammar_total(acc, lv["grammar_range"])
@@ -1018,7 +1018,7 @@ def result_view(r, lang):
         "transcript": d["text"],
         "audio": bool(r["audio_path"]) and not r["audio_deleted"],
         "audio_deleted": bool(r["audio_deleted"]), "keep": plans.KEEP_AUDIOS,
-        "keep_forever": bool(r["keep_forever"]), "is_mock": bool(r["is_mock"]), "off_topic": bool(res.get("off_topic")), "topic": res.get("topic_verdict"), "profanity": bool(d.get("profanity")), "integrity": res.get("integrity"), "integrity_reason": res.get("integrity_reason"),
+        "keep_forever": bool(r["keep_forever"]), "is_mock": bool(r["is_mock"]), "off_topic": bool(res.get("off_topic")), "topic": res.get("topic_verdict"), "profanity": bool(d.get("profanity")), "profanity_penalty": d.get("profanity_penalty"), "integrity": res.get("integrity"), "integrity_reason": res.get("integrity_reason"),
     }
 
 

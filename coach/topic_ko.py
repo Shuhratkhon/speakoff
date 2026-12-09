@@ -8,8 +8,7 @@ and all 1000 bank questions of that language (server/question_bank_<lang>.py). S
   better  how much closer the best other bank question is than its own question
 An answer is "off" only when it is clearly about something else (low sim AND many other questions fit better), so a
 short, simple or indirect learner answer is never punished. Calibrated on evaluate/ko_topic_testset.py
-(evaluate/ko_topic_eval.py) and evaluate/ml_topic_testset.py (evaluate/ml_topic_eval.py). "repeated" (a memorised
-speech) is checked in server/worker.py for every language.
+(evaluate/ko_topic_eval.py) and evaluate/ml_topic_testset.py (evaluate/ml_topic_eval.py).
 """
 
 import importlib

@@ -24,6 +24,7 @@ from server.plans import KEEP_AUDIOS, PLANS
 AUDIO = db.DATA / "audio"
 VOICE = db.DATA / "voice"
 UPLOADS = db.DATA / "uploads"
+PROFANITY_PENALTY = 5  # points off a recording / mock test with bad words (user, 2026-12-10)
 STREAMS = {}           # recording / ranked answer id -> its stream (server/stream.py), until it is analysed
 _jobs = queue.PriorityQueue()      # (priority, order, job): 0 = ranked answer, 1 = normal recording
 _order = itertools.count()
@@ -47,7 +48,9 @@ def summary(d, sections):
     if res["integrity"] == "cheat":
         from coach import topic
         res["overall"] = min(res["overall"], topic.OFF_CAP)
-    if t.get("off"):          # off-topic or memorised answer: overall capped (coach/topic.py)
+    if d.get("profanity_penalty"):       # bad words in a recording / mock test: a few points off
+        res["overall"] = max(0, res["overall"] - d["profanity_penalty"])
+    if t.get("off"):          # off-topic answer: overall capped (coach/topic.py)
         from coach import topic
         res["overall"] = min(res["overall"], topic.OFF_CAP)
         res["off_topic"] = True
@@ -105,35 +108,25 @@ def check_integrity(d, audio_path, uid, sections, original=None):
         return res
 
 
-def earlier_answers(uid, question, n=40):
-    """The player's recent answers to other questions (for spotting a memorised speech)."""
-    out = []
-    for r in db.all_("SELECT data, question FROM recordings WHERE user_id=? AND status='done' AND data IS NOT NULL "
-                     "ORDER BY created DESC LIMIT ?", uid, n):
-        if r["question"] != question:
-            out.append((json.loads(r["data"]) or {}).get("text", ""))
-    for r in db.all_("SELECT p.extras, m.question FROM match_players p JOIN matches m ON m.id=p.match_id "
-                     "WHERE p.user_id=? AND p.is_ghost=0 AND p.extras IS NOT NULL ORDER BY m.created DESC LIMIT ?", uid, n):
-        if r["question"] != question:
-            out.append((json.loads(r["extras"]) or {}).get("text", ""))
-    return [t for t in out if t]
-
-
-def check_topic(d, question, uid=None):
-    if d.get("lang", "en") != "en":
-        try:                                       # a memorised / replayed answer is caught in every language
-            from coach import topic
-            if uid and topic.repeated(d.get("text", ""), earlier_answers(uid, question)):
-                d["topic"] = {"verdict": "repeated", "off": True}
-            elif d["lang"] in ("ko", "es", "de", "ja"):    # multilingual off-topic check (coach/topic_ko.py)
-                from coach import topic_ko
-                d["topic"] = topic_ko.check(question, d.get("text", ""), d["lang"])
-        except Exception:
-            traceback.print_exc()
-        return
+def check_replay(d, uid, sections, original):
+    """The only anti-cheat on a plain recording: the exact same file sent again (a hash, no models)."""
     try:
-        from coach import topic
-        d["topic"] = topic.check(question, d.get("text", ""), earlier_answers(uid, question) if uid else ())
+        if uid and _seen_audio(uid, original):
+            d["integrity"] = {"replay": True, "verdict": "cheat", "reason": "replay"}
+    except Exception:
+        traceback.print_exc()
+    return summary(d, sections)
+
+
+def check_topic(d, question):
+    """Off-topic check (coach/topic.py for English, coach/topic_ko.py for ko/es/de/ja)."""
+    try:
+        if d.get("lang", "en") == "en":
+            from coach import topic
+            d["topic"] = topic.check(question, d.get("text", ""))
+        elif d["lang"] in ("ko", "es", "de", "ja"):
+            from coach import topic_ko
+            d["topic"] = topic_ko.check(question, d.get("text", ""), d["lang"])
     except Exception:
         traceback.print_exc()                   # never block scoring because of this check
 
@@ -166,11 +159,14 @@ def _analyse(rec_id):
         sections = rec["sections"].split(",")
         from coach import profanity
         if profanity.find(d.get("text", "")):
-            from server import ranked
-            ranked.strike(rec["user_id"])
-            d["profanity"] = True                        # recordings: a warning on the result, no score change
-        check_topic(d, topic_question(rec), rec["user_id"])
-        res = check_integrity(d, audio, rec["user_id"], sections, original=src)
+            # (user, 2026-12-10) recordings and mock tests: a warning and a few points off, no strike, nothing else
+            d["profanity"] = True
+            d["profanity_penalty"] = PROFANITY_PENALTY
+        # (user, 2026-12-10) only cheap checks here: too little speech (above), bad words, same file sent again;
+        # mock tests also the off-topic check. AI text / script and voice checks are for Ranked only.
+        if rec["is_mock"]:
+            check_topic(d, topic_question(rec))
+        res = check_replay(d, rec["user_id"], sections, src)
         db.run("UPDATE recordings SET status='done', data=?, audio_path=?, overall=?, cefr=?, ielts=?, scores=? "
                "WHERE id=?", json.dumps(d, ensure_ascii=False), str(audio), res["overall"],
                res["level"]["cefr"], res["level"]["ielts"], json.dumps(res["sections"]), rec_id)

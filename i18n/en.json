@@ -662,8 +662,6 @@
   "off_topic": "Off-topic",
   "off_topic_note": "Your answer doesn't seem to be about the question, so the overall score is capped at 40.",
   "partial_note": "Part of your answer moves away from the question. Try to keep every part linked to it.",
-  "repeated": "Repeated answer",
-  "repeated_note": "This answer is almost the same as one you gave to a different question, so the overall score is capped at 40.",
   "max_time": "max {t}",
   "profanity_note": "Please keep your answers clean. Bad language was found in this recording.",
   "profanity_warn": "This time it's only a warning. Next time, bad language in Ranked counts as a loss.",

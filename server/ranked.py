@@ -298,7 +298,7 @@ def analyse_answer(match_id, slot):
             if not strike(p["user_id"]):
                 raise Profane()                          # not the first time: a loss, never played to the opponent
             warned = True                                # first time ever: only a warning
-        worker.check_topic(d, db.one("SELECT question FROM matches WHERE id=?", match_id)["question"], p["user_id"])
+        worker.check_topic(d, db.one("SELECT question FROM matches WHERE id=?", match_id)["question"])
         res = worker.check_integrity(d, audio, p["user_id"], SECTIONS, original=src)
         lv = res["level"]
         extras = {"words": d["n_words"], "fillers": d["fluency"].get("fillers", 0),

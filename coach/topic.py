@@ -10,8 +10,7 @@ made by evaluate/topic_train.py from the 100 labelled answers in evaluate/topic_
 The answer is also checked in chunks of ~2 sentences, so answers that drift away are noticed.
 
 Verdicts: "ok"; "partial" (part of the answer is off the question: feedback only, no penalty, because this is
-the less certain call); "off" (overall capped at OFF_CAP); "repeated" (a memorised speech: the same text as one of
-the player's earlier answers to a different question; treated like "off").
+the less certain call); "off" (overall capped at OFF_CAP).
 Leave-one-out on the test set (2026-11-25): 89/100 right (84 without the AI judge), no good answer called off-topic,
 only 1 good answer given the "partial" tip (5 without the judge), 19/20 off-topic answers caught. Retrain with real answers when there are enough (evaluate/topic_train.py).
 """
@@ -24,7 +23,6 @@ from pathlib import Path
 OFF_CAP = 40
 MIN_WORDS = 15
 SURE_OFF_SIM, SURE_OFF_BETTER = 0.10, 0.30   # no on-topic test answer was below 0.22
-REPEAT_SHARE = 0.5          # >= 50% of the answer's 4-word phrases already used in one earlier answer = memorised
 MODELS = {"bi": "sentence-transformers/all-MiniLM-L6-v2", "qa": "sentence-transformers/multi-qa-MiniLM-L6-cos-v1",
           "ce": "cross-encoder/ms-marco-MiniLM-L6-v2", "nli": "cross-encoder/qnli-distilroberta-base",
           "llm": "Qwen/Qwen2.5-0.5B-Instruct"}
@@ -133,26 +131,10 @@ def _classify(x, clf):
     return max(scores, key=scores.get)
 
 
-def _grams(text, n=4):
-    w = re.findall(r"[a-z']+", text.lower())
-    return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
-
-
-def repeated(text, earlier):
-    """True if most of this answer was already said, word for word, in one earlier answer (a memorised speech)."""
-    g = _grams(text)
-    if len(g) < 10:
-        return False
-    return any(len(g & _grams(e)) / len(g) >= REPEAT_SHARE for e in earlier if e)
-
-
-def check(question, text, earlier=()):
-    """{"verdict": ok|partial|off|repeated, "off": bool, ...} or None when it can't be checked.
-    earlier = the player's previous answers to *other* questions (for the memorised-speech check)."""
+def check(question, text):
+    """{"verdict": ok|partial|off, "off": bool, ...} or None when it can't be checked."""
     if not question or not text or len(text.split()) < MIN_WORDS:
         return None
-    if repeated(text, earlier):
-        return {"verdict": "repeated", "off": True}
     m = _load()
     x = features(question, text)
     if x[0] < SURE_OFF_SIM and x[1] > SURE_OFF_BETTER:

@@ -662,8 +662,6 @@
   "off_topic": "Mavzudan tashqari",
   "off_topic_note": "Javobingiz savolga mos emasga o‘xshaydi, shuning uchun umumiy ball 40 dan oshmaydi.",
   "partial_note": "Javobingizning bir qismi savoldan chetga chiqdi. Har bir qismini savol bilan bog‘lashga harakat qiling.",
-  "repeated": "Takroriy javob",
-  "repeated_note": "Bu javob boshqa savolga bergan javobingiz bilan deyarli bir xil, shuning uchun umumiy ball 40 dan oshmaydi.",
   "max_time": "ko‘pi bilan {t}",
   "profanity_note": "Iltimos, odobli so‘zlar bilan javob bering. Bu yozuvda haqoratli so‘zlar topildi.",
   "profanity_warn": "Bu safar faqat ogohlantirish. Keyingi safar reyting o‘yinida haqoratli so‘z mag‘lubiyat hisoblanadi.",

@@ -662,8 +662,6 @@
   "off_topic": "Keluar topik",
   "off_topic_note": "Jawabanmu sepertinya tidak membahas pertanyaannya, jadi skor total dibatasi 40.",
   "partial_note": "Sebagian jawabanmu keluar dari pertanyaan. Usahakan semua bagian tetap terkait.",
-  "repeated": "Jawaban berulang",
-  "repeated_note": "Jawaban ini hampir sama dengan jawabanmu untuk pertanyaan lain, jadi skor total dibatasi 40.",
   "max_time": "maks. {t}",
   "profanity_note": "Tolong jawab dengan bahasa yang sopan. Ada kata kasar di rekaman ini.",
   "profanity_warn": "Kali ini hanya peringatan. Lain kali, kata kasar di Ranked dihitung kalah.",
