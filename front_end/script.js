@@ -773,8 +773,9 @@ async function viewRecord(arg) {
     rec.mime = pickMime(video);
     rec.recorder = new MediaRecorder(rec.stream, rec.mime ? { mimeType: rec.mime, audioBitsPerSecond: 64000, videoBitsPerSecond: 900000 } : undefined);
     rec.chunks = [];
-    rec.recorder.ondataavailable = (e) => { if (e.data.size) rec.chunks.push(e.data); };
-    rec.recorder.onstop = () => finishRecording();
+    rec.st = video ? null : streamStart("rec");
+    rec.recorder.ondataavailable = (e) => { if (e.data.size) { rec.chunks.push(e.data); streamAdd(rec.st, e.data); } };
+    rec.recorder.onstop = () => { streamPush(rec.st, true); finishRecording(); };
     rec.recorder.start(1000);
     rec.start = Date.now();
     recBtn.classList.add("live");
@@ -824,6 +825,7 @@ async function viewRecord(arg) {
 
   async function send(blob, name) {
     $("#err").textContent = "";
+    const sid = blob === rec.blob ? streamId(rec.st) : null;       // the recording made here was streamed
     if (UP) { upPaint(); return; }                           // one upload at a time (it keeps going if you leave)
     if (blob.size > MAX_UPLOAD) { $("#err").textContent = t("file_too_big", { mb: Math.round(MAX_UPLOAD / 1048576) }); return; }
     // read the whole file first: on Android a picked file is often only a link into another app's storage, and the
@@ -839,12 +841,37 @@ async function viewRecord(arg) {
     fd.append("mode", rec.mode === "video" ? "video" : "audio");
     fd.append("sections", [...rec.sections].join(","));
     if (daily) fd.append("daily", "1");
+    if (sid) fd.append("stream", sid);
     startUpload(fd);
   }
 }
 
 // One upload at a time, kept outside the Record screen (user, 2026-12-03): leaving Record and coming back shows
 // the same upload instead of losing it, and a second file cannot interleave with the first.
+// Streaming (2026-12-09): while the user speaks, the recording goes to the server every ~5 s, so the analysis is
+// mostly done when they stop (server/stream.py). Best effort: if anything fails, the normal upload still does it all.
+function streamStart(kind, extra) {
+  const s = { sid: null, sent: 0, queue: [], busy: false, off: false };
+  api("/api/stream/start", { kind, ...(extra || {}) }, null, true).then((r) => {
+    if (r && r.ok) { s.sid = r.sid; streamPush(s, true); } else s.off = true;
+  });
+  return s;
+}
+function streamAdd(s, chunk) { if (s && !s.off) { s.queue.push(chunk); if (s.queue.length >= 5) streamPush(s); } }
+async function streamPush(s, all) {
+  if (!s || !s.sid || s.busy || s.off || !s.queue.length) return;
+  s.busy = true;
+  const blob = new Blob(s.queue.splice(0));
+  try {
+    const r = await fetch(`/api/stream/${s.sid}?off=${s.sent}`, { method: "POST", body: blob, credentials: "same-origin",
+      headers: { "X-SC": "1", "Content-Type": "application/octet-stream" } });
+    const j = await r.json().catch(() => ({}));
+    if (j.ok) s.sent += blob.size; else s.off = true;
+  } catch (e) { s.off = true; }
+  s.busy = false;
+  if (s.queue.length && (all || s.queue.length >= 5)) streamPush(s, all);
+}
+function streamId(s) { return s && s.sid && !s.off ? s.sid : null; }
 function clientLog(what, detail) { try { api("/api/client-log", { what, detail }); } catch (e) { /* best effort */ } }
 function upPaint() {
   const box = document.getElementById("sendBox");
@@ -1599,7 +1626,8 @@ async function matchPlay(id) {
     rk.recorder = new MediaRecorder(rk.stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
     rk.chunks = [];
     rk.recStart = Date.now();
-    rk.recorder.ondataavailable = (e) => { if (e.data.size) rk.chunks.push(e.data); };
+    rk.st = streamStart("match", { match: id });
+    rk.recorder.ondataavailable = (e) => { if (e.data.size) { rk.chunks.push(e.data); streamAdd(rk.st, e.data); } };
     rk.recorder.onstop = () => {
       const type = (rk.recorder && rk.recorder.mimeType) || mime || "audio/webm";
       sendAnswer(new Blob(rk.chunks, { type }), `answer.${extFor(type)}`);
@@ -1614,6 +1642,7 @@ async function matchPlay(id) {
     render(`<div class="card analysing"><div class="spinner"></div><h2>${esc(t("sending"))}</h2></div>`);
     const fd = new FormData();
     fd.append("file", blob, name);
+    if (streamId(rk.st)) fd.append("stream", streamId(rk.st));
     let res = {};
     try {
       const r = await fetch(`/api/ranked/match/${id}/answer`, { method: "POST", body: fd, headers: { "X-SC": "1" }, credentials: "same-origin" });

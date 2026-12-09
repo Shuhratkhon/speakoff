@@ -115,33 +115,80 @@ def correct(sentence, system=None, shots=None):
 
 
 def correct_many(sentences, system=None, shots=None, batch=8):
-    """correct() for many sentences at once (2026-12-09): on CPU each new word costs one read of the whole model,
-    so 8 sentences together take about as long as 1-2 alone (one by one: ~17 s a sentence on the VPS)."""
+    """correct() for many sentences at once (2026-12-09), with two speed-ups that give the same corrections:
+      * batching: on CPU each new word costs one read of the whole model, so 8 sentences together take about as long
+        as 1-2 alone (one by one: ~17 s a sentence on the VPS)
+      * prompt caching: the instructions + examples (~190 of ~210 tokens) are the same for every sentence; the model
+        reads them ONCE per language and the result is reused (famous LLM services do the same)
+    Sentences already corrected while the user was still recording (coach/precache.py) are not done again."""
+    from coach import precache
+    key = system or "ko"
+    known = {x: precache.memo_get(key, x) for x in sentences}
+    todo = list(dict.fromkeys(x for x in sentences if known[x] is None))
+    for i in range(0, len(todo), batch):
+        for x, y in zip(todo[i:i + batch], _generate(todo[i:i + batch], system, shots)):
+            known[x] = y
+            precache.memo_put(key, x, y)
+    return [known[x] for x in sentences]
+
+
+def _prompt(head, sentence):
+    m = _load()
+    kw = {"enable_thinking": False} if "Qwen3" in MODEL else {}
+    return m["tok"].apply_chat_template(head + [{"role": "user", "content": sentence}], tokenize=False,
+                                        add_generation_prompt=True, **kw)
+
+
+def _prefix(head):
+    """Token ids shared by every prompt with these instructions, and the model's memory (KV cache) of them."""
     import torch
-    if not sentences:
-        return []
+    m = _load()
+    k = repr(head)
+    cache = m.setdefault("prefix", {})
+    if k not in cache:
+        a, b = (m["tok"](_prompt(head, x)).input_ids for x in ("가나다.", "Zebra?"))
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        n = max(n - 1, 0)                         # keep at least the last shared token outside, to be safe
+        with torch.no_grad():
+            kv = m["model"](torch.tensor([a[:n]]), use_cache=True).past_key_values if n else None
+        cache[k] = (a[:n], kv)
+    return cache[k]
+
+
+def _generate(sentences, system=None, shots=None):
+    import copy
+    import torch
     m = _load()
     tok = m["tok"]
-    kw = {"enable_thinking": False} if "Qwen3" in MODEL else {}
     head = [{"role": "system", "content": system or SYSTEM}]
     for a, b in (shots or SHOTS):
         head += [{"role": "user", "content": a}, {"role": "assistant", "content": b}]
-    prompts = [tok.apply_chat_template(head + [{"role": "user", "content": x}], tokenize=False,
-                                       add_generation_prompt=True, **kw) for x in sentences]
-    side = tok.padding_side
-    tok.padding_side = "left"                       # generation continues from the right end of every row
-    out = []
-    try:
-        for i in range(0, len(prompts), batch):
-            x = tok(prompts[i:i + batch], return_tensors="pt", padding=True)
-            with torch.no_grad():
-                ids = m["model"].generate(**x, max_new_tokens=80, do_sample=False, pad_token_id=tok.pad_token_id)
-            for row, sent in zip(ids, sentences[i:i + batch]):
-                got = tok.decode(row[x.input_ids.shape[1]:], skip_special_tokens=True).strip().split("\n")[0].strip()
-                out.append(got or sent)
-    finally:
-        tok.padding_side = side
-    return out
+    rows = [tok(_prompt(head, x)).input_ids for x in sentences]
+    pre, kv = _prefix(head)
+    n, pad = len(pre), tok.pad_token_id
+    if kv is not None and all(r[:n] == pre and len(r) > n for r in rows):
+        tails = [r[n:] for r in rows]
+        width = max(map(len, tails))
+        # shared start, then padding, then each sentence: padding in the middle is masked out
+        ids = torch.tensor([pre + [pad] * (width - len(t)) + t for t in tails])
+        mask = torch.tensor([[1] * n + [0] * (width - len(t)) + [1] * len(t) for t in tails])
+        past = copy.deepcopy(kv)
+        past.batch_repeat_interleave(len(rows))
+    else:                                         # no usable cache: plain left padding
+        width = max(map(len, rows))
+        ids = torch.tensor([[pad] * (width - len(r)) + r for r in rows])
+        mask = torch.tensor([[0] * (width - len(r)) + [1] * len(r) for r in rows])
+        past = None
+    with torch.no_grad():
+        out = m["model"].generate(input_ids=ids, attention_mask=mask, past_key_values=past, max_new_tokens=80,
+                                  do_sample=False, pad_token_id=pad)
+    res = []
+    for row, sent in zip(out, sentences):
+        got = tok.decode(row[ids.shape[1]:], skip_special_tokens=True).strip().split("\n")[0].strip()
+        res.append(got or sent)
+    return res
 
 
 def logprob(text):

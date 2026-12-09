@@ -24,6 +24,7 @@ from server.plans import KEEP_AUDIOS, PLANS
 AUDIO = db.DATA / "audio"
 VOICE = db.DATA / "voice"
 UPLOADS = db.DATA / "uploads"
+STREAMS = {}           # recording / ranked answer id -> its stream (server/stream.py), until it is analysed
 _jobs = queue.PriorityQueue()      # (priority, order, job): 0 = ranked answer, 1 = normal recording
 _order = itertools.count()
 _started = False
@@ -143,6 +144,7 @@ def _analyse(rec_id):
         return
     db.run("UPDATE recordings SET status='running' WHERE id=?", rec_id)
     src = Path(rec["src_path"])
+    ctx = None
     try:
         from coach import rate
         from server import media
@@ -150,8 +152,10 @@ def _analyse(rec_id):
         max_s = mock.MAX_TOTAL if rec["is_mock"] else PLANS[rec["plan"]]["max_s"] if not rec["is_daily"] else 70
         AUDIO.mkdir(parents=True, exist_ok=True)
         audio = AUDIO / f"{rec_id}.ogg"
-        media.to_audio(src, audio, max_s)
+        gain = media.to_audio(src, audio, max_s)
         video = src if rec["mode"] == "video" and media.has_video(src) else None
+        ctx = use_stream(STREAMS.pop(rec_id, None), audio, gain)    # parts done while the user was recording
+        ctx.__enter__()
         d = rate.analyse(audio, video=video, cache=False, max_seconds=max_s, lang=rec["learn_lang"] or "en")
         if d["n_words"] < MIN_WORDS:
             # silence, music or another language: Whisper may "hear" a few made-up words, and with almost no
@@ -185,7 +189,22 @@ def _analyse(rec_id):
         if rec["used_bonus"]:                                   # a failed analysis does not use up a recording
             db.run("UPDATE users SET bonus_left = bonus_left + 1 WHERE id=?", rec["user_id"])
     finally:
+        if ctx is not None:
+            ctx.__exit__(None, None, None)
         src.unlink(missing_ok=True)                             # the video / original upload is not kept
+
+
+@contextlib.contextmanager
+def use_stream(st, audio, gain):
+    """Run the final analysis with what was already done while the user recorded (server/stream.py), if anything."""
+    from coach import precache
+    from server import media, stream
+    try:
+        with precache.use(st, media.duration(audio) if st else None, gain):
+            yield
+    finally:
+        if st is not None:
+            stream.finish(st.sid)
 
 
 def _loop():
@@ -195,6 +214,9 @@ def _loop():
             if job[0] == "ranked":
                 from server import ranked
                 ranked.analyse_answer(job[1], job[2])
+            elif job[0] == "stream":
+                from server import stream
+                stream.step(job[1])
             else:
                 _analyse(job[1])
         except Exception:
@@ -259,6 +281,11 @@ def _warm_up():
 
 def submit(rec_id):
     _jobs.put((1, next(_order), ("rec", rec_id)))
+
+
+def submit_stream(sid):
+    """Background work on a recording that is still going on (server/stream.py): after all real analyses."""
+    _jobs.put((2, next(_order), ("stream", sid)))
 
 
 def submit_ranked(match_id, slot):
