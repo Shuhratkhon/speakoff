@@ -36,9 +36,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Speakoff records your voice so it can score your speaking and play it back to you.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Speakoff uses the camera when you choose to answer with video or take a profile photo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Speakoff lets you pick a profile photo or a recording from your library.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -48,5 +52,7 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

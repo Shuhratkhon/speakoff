@@ -1086,21 +1086,44 @@ async function viewResult(id, ranked) {
 }
 
 // ------------------------------------------------------------------ progress (+ history)
+let chartN = 0;
+function smoothPath(pts, soft = 6) {
+  // soft: 6 = round curves; bigger = closer to straight lines with sharper corners
+  // a soft curve through the points (Catmull-Rom turned into Bézier pieces)
+  if (pts.length < 3) return pts.map(([a, b], i) => `${i ? "L" : "M"}${a.toFixed(1)},${b.toFixed(1)}`).join(" ");
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / soft, p1[1] + (p2[1] - p0[1]) / soft], c2 = [p2[0] - (p3[0] - p1[0]) / soft, p2[1] - (p3[1] - p1[1]) / soft];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
 function lineChart(points, series, height = 150) {
   // points: [{date, values: {key: number}}]; series: [{key, color}]
-  const W = 320, H = height, L = 26, R = 8, T = 10, B = 22;
-  const n = points.length;
+  // smooth lines with a soft colour fill under them; the latest score is marked (user, 2026-12-13: nicer charts)
+  const W = 320, H = height, L = 26, R = 14, T = 12, B = 22;
+  const n = points.length, id = `ch${++chartN}`, one = series.length === 1;
   const x = (i) => n <= 1 ? (L + W - R) / 2 : L + (W - L - R) * i / (n - 1);
   const y = (v) => T + (H - T - B) * (1 - v / 100);
-  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"><g class="grid">`;
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"><defs>${series.map((s, k) => `<linearGradient id="${id}g${k}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="${s.color}" stop-opacity="${one ? .32 : .10}"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient>`).join("")}</defs><g class="grid">`;
   for (const v of [0, 25, 50, 75, 100]) svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="0" y="${y(v) + 3}">${v}</text>`;
   svg += "</g>";
-  for (const s of series) {
-    const pts = points.map((p, i) => [x(i), p.values[s.key]]).filter((p) => p[1] != null);
-    if (!pts.length) continue;
-    svg += `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(([a, b]) => `${a},${y(b)}`).join(" ")}"/>`;
-    svg += pts.map(([a, b]) => `<circle cx="${a}" cy="${y(b)}" r="3.2" fill="${s.color}"/>`).join("");
-  }
+  series.forEach((s, k) => {
+    const pts = points.map((p, i) => [x(i), p.values[s.key]]).filter((p) => p[1] != null).map(([a, b]) => [a, y(b)]);
+    if (!pts.length) return;
+    const line = smoothPath(pts, one ? 16 : 6), last = pts[pts.length - 1];   // the overall line is a little pointy (user, 2026-12-13)
+    if (pts.length > 1) svg += `<path d="${line} L${last[0].toFixed(1)},${y(0)} L${pts[0][0].toFixed(1)},${y(0)} Z" fill="url(#${id}g${k})"/>`;
+    svg += `<path d="${line}" fill="none" stroke="${s.color}" stroke-width="${one ? 3 : 2.4}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (n <= 12) svg += pts.slice(0, -1).map(([a, b]) => `<circle cx="${a}" cy="${b}" r="2.6" fill="var(--surface)" stroke="${s.color}" stroke-width="1.8"/>`).join("");
+    svg += `<circle cx="${last[0]}" cy="${last[1]}" r="7" fill="${s.color}" opacity=".18"/><circle cx="${last[0]}" cy="${last[1]}" r="3.8" fill="${s.color}" stroke="var(--surface)" stroke-width="1.5"/>`;
+    if (one) {
+      const v = points.filter((p) => p.values[s.key] != null).pop().values[s.key];
+      svg += `<g transform="translate(${Math.min(last[0], W - R - 14)},${Math.max(last[1] - 14, T + 2)})"><rect x="-14" y="-9" width="28" height="16" rx="8" fill="${s.color}"/>
+        <text x="0" y="3" text-anchor="middle" style="fill:#fff;font-weight:700">${v}</text></g>`;
+    }
+  });
   if (n) {
     svg += `<text x="${L}" y="${H - 5}">${esc(points[0].date.slice(5))}</text>`;
     if (n > 1) svg += `<text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(points[n - 1].date.slice(5))}</text>`;
@@ -1762,8 +1785,10 @@ function matchResult(m) {
     : `<b class="big-score muted">–</b><div class="muted small">${esc(t(p.error || "ranked_missed", { n: p.error_n }))}</div>`;
   const bars = SECTIONS.map((s) => {
     const a = me.scores ? me.scores[s] : 0, b = opp.scores ? opp.scores[s] : 0;
+    // tug of war (user, 2026-12-13): the leader pushes the meeting point, 3% per point ahead; a draw stays in the middle
+    const split = Math.max(8, Math.min(92, 50 + (a - b) * 3));
     return `<div class="cmp rv"><span class="${a >= b ? "lead" : ""}">${me.scores ? a : "–"}</span>
-      <div class="cmp-bars"><i class="l" style="width:${a / 2}%"></i><i class="r" style="width:${b / 2}%"></i></div>
+      <div class="cmp-bars"><i class="l" style="width:calc(${split}% - 1px)"></i><i class="r" style="width:calc(${100 - split}% - 1px)"></i></div>
       <span class="${b > a ? "lead" : ""}">${opp.scores ? b : "–"}</span><div class="cmp-name">${esc(t("sec_" + s))}</div></div>`;
   }).join("");
   const delta = me.rp_delta;
@@ -2466,6 +2491,8 @@ async function storeRestore() {
 async function viewPlans() {
   const data = await api("/api/plans");
   const store = await storeReady();          // phone app with store purchases switched on
+  // App Store rule 3.1.1 (user, 2026-12-13): the phone app shows no prices, buy buttons or card logos until store purchases work
+  const noPay = NATIVE && !store;
   let period = "monthly";
   const draw = () => {
     const cur = S.me.plan;
@@ -2476,23 +2503,23 @@ async function viewPlans() {
         : [p.id === "pro" ? t("feat_unlimited") : t("feat_per_day", { n: p.per_day }), t("feat_length", { max: mmss(p.max_s) }), t(period === "yearly" ? "feat_credits" : "feat_credits_once", { n: p.credits_month }),
            t("feat_daily_q"), t("feat_progress_full"), p.ranked ? t("feat_ranked", { n: p.ranked }) : t("feat_ranked_unlimited"), p.langs ? t("feat_langs", { n: p.langs }) : t("feat_langs_all"), t(p.id === "pro" ? "feat_mock_day" : "feat_mock_week"), ...(p.id === "pro" ? [t("feat_trial")] : [])];
       return `<div class="plan ${p.id === "pro" ? "best" : ""}">
-        ${cur === p.id ? `<span class="tag accent badge">${esc(t("current_plan"))}</span>` : period === "yearly" && p.price_m ? `<span class="tag accent badge">${esc(t("bonus_months", { n: 2 }))}</span>` : ""}
+        ${cur === p.id ? `<span class="tag accent badge">${esc(t("current_plan"))}</span>` : !noPay && period === "yearly" && p.price_m ? `<span class="tag accent badge">${esc(t("bonus_months", { n: 2 }))}</span>` : ""}
         <h2>${esc(planName(p.id))}</h2>
-        <div class="price">${price ? `$${price.toFixed(2)}` : "$0"} <small>${price ? esc(t(period === "yearly" ? "per_year" : "per_month")) : ""}</small></div>
+        ${noPay ? "" : `<div class="price">${price ? `$${price.toFixed(2)}` : "$0"} <small>${price ? esc(t(period === "yearly" ? "per_year" : "per_month")) : ""}</small></div>`}
         <ul>${feats.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         ${cur === p.id ? `<button class="btn block ghost" disabled>${esc(t("current_plan"))}</button>`
-          : store && p.id === "free" ? "" : `<button class="btn block ${p.id === "free" ? "outline" : ""}" data-plan="${p.id}">${esc(p.id === "free" ? t("switch_free") : t("choose"))}</button>`}
+          : (store || noPay) && p.id === "free" ? "" : noPay ? `<button class="btn block ghost" disabled>${esc(t("payments_soon"))}</button>` : `<button class="btn block ${p.id === "free" ? "outline" : ""}" data-plan="${p.id}">${esc(p.id === "free" ? t("switch_free") : t("choose"))}</button>`}
       </div>`;
     };
     render(`
       <div class="page-head">${backBtn("#/profile")}</div>
       <h1 style="margin-bottom:16px">${esc(t("plans_title"))}</h1>
       <div class="stack">
-        <div class="seg" id="periodSeg"><button data-v="monthly" class="${period === "monthly" ? "on" : ""}">${esc(t("monthly"))}</button>
-          <button data-v="yearly" class="${period === "yearly" ? "on" : ""}">${esc(t("yearly"))}</button></div>
+        ${noPay ? "" : `<div class="seg" id="periodSeg"><button data-v="monthly" class="${period === "monthly" ? "on" : ""}">${esc(t("monthly"))}</button>
+          <button data-v="yearly" class="${period === "yearly" ? "on" : ""}">${esc(t("yearly"))}</button></div>`}
         ${data.plans.slice().reverse().map(card).join("")}
         ${store ? `<button class="btn block ghost" id="restoreBtn">${esc(t("restore_purchases"))}</button>`
-          : `<div class="notice small">${esc(t("test_mode_note"))}</div>
+          : noPay ? "" : `<div class="notice small">${esc(t("test_mode_note"))}</div>
         <div class="cards-logos">${["Visa", "Mastercard", "JCB", "UnionPay", "Amex"].map((c) => `<span class="tag">${c}</span>`).join("")}</div>`}
       </div>`);
     $$("#periodSeg button").forEach((b) => b.onclick = () => { period = b.dataset.v; draw(); });
