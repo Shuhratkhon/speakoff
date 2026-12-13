@@ -13,17 +13,7 @@ workflows:
         bundle_identifier: com.speakoffapp.app
       node: 22
       xcode: latest
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
-          include: true
-      when:
-        changeset:
-          includes:
-            - mobile/**
-            - codemagic.yaml
+    # No automatic triggering: start builds by hand in Codemagic (Start new build), so website pushes use no build minutes.
     scripts:
       - name: Install packages
         script: |
