@@ -11,7 +11,7 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.speakoffapp.app
-      node: 22
+      node: 24
       xcode: latest
     # No automatic triggering: start builds by hand in Codemagic (Start new build), so website pushes use no build minutes.
     scripts:
