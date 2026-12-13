@@ -310,7 +310,11 @@ const IS_IOS_APP = () => !!(window.Capacitor && window.Capacitor.isNativePlatfor
   && window.Capacitor.getPlatform() === "ios");
 function socialAvailable(cfg) {
   // iPhone app: native plugin (Google blocks web sign-in inside apps, Apple's popup cannot open there)
-  if (IS_IOS_APP()) return { google: !!cfg.google_ios, apple: !!cfg.apple_ios };
+  // only builds that contain the plugin show the buttons (build 1 under review has none: email only there)
+  if (IS_IOS_APP()) {
+    const has = !!(window.Capacitor.Plugins || {}).SocialLogin;
+    return { google: has && !!cfg.google_ios, apple: has && !!cfg.apple_ios };
+  }
   if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return { google: false, apple: false };
   return { google: !!cfg.google, apple: !!cfg.apple };
 }
