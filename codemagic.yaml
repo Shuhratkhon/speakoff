@@ -18,7 +18,7 @@ workflows:
       - name: Install packages
         script: |
           cd mobile
-          npm ci
+          npm install --no-audit --no-fund   # install, not ci: the lock file is updated on the build machine (no Node on the PC)
       - name: Capacitor sync
         script: |
           cd mobile
