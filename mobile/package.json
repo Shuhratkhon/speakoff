@@ -12,6 +12,7 @@
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
     "@capacitor/local-notifications": "^9.0.0",
+    "@capgo/capacitor-social-login": "^9.0.2",
     "@revenuecat/purchases-capacitor": "^15.0.0"
   },
   "devDependencies": {

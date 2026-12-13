@@ -6,6 +6,10 @@ with Google / Apple and get the account's id ("sub") and e-mail. Nothing works u
   GOOGLE_CLIENT_IDS   comma-separated OAuth client IDs (web, Android, iOS)     e.g. 123-abc.apps.googleusercontent.com
   APPLE_CLIENT_IDS    comma-separated: the web Services ID and the iOS bundle ID e.g. com.speakoff.signin,com.speakoff.app
   APPLE_REDIRECT_URI  the HTTPS return address registered for the Services ID  e.g. https://speakoff.duckdns.org/
+  GOOGLE_IOS_CLIENT_ID  the iOS OAuth client ID (also listed in GOOGLE_CLIENT_IDS), used by the iPhone app's native sign-in
+
+Website buttons need the web IDs (Google web client, Apple Services ID + redirect). The iPhone app signs in natively
+(Capacitor social-login plugin): Apple only needs the bundle ID in APPLE_CLIENT_IDS, Google needs GOOGLE_IOS_CLIENT_ID.
 """
 
 import os
@@ -15,6 +19,8 @@ import requests
 GOOGLE_IDS = [x.strip() for x in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if x.strip()]
 APPLE_IDS = [x.strip() for x in os.environ.get("APPLE_CLIENT_IDS", "").split(",") if x.strip()]
 APPLE_REDIRECT = os.environ.get("APPLE_REDIRECT_URI", "")
+GOOGLE_IOS = os.environ.get("GOOGLE_IOS_CLIENT_ID", "").strip()
+APP_BUNDLE = "com.speakoffapp.app"
 _apple_keys = None
 
 
@@ -23,9 +29,15 @@ class OAuthError(Exception):
 
 
 def public_config():
-    """What the page needs to show working buttons (None = not set up on this server)."""
-    return {"google": GOOGLE_IDS[0] if GOOGLE_IDS else None,
-            "apple": {"client_id": APPLE_IDS[0], "redirect_uri": APPLE_REDIRECT} if APPLE_IDS and APPLE_REDIRECT else None}
+    """What the page needs to show working buttons (None = not set up on this server).
+    google / apple: the website popups. google_ios / apple_ios: the iPhone app's native sign-in (user, 2026-12-14)."""
+    web_google = [x for x in GOOGLE_IDS if x != GOOGLE_IOS]
+    web_apple = [x for x in APPLE_IDS if x != APP_BUNDLE]
+    return {"google": web_google[0] if web_google else None,
+            "apple": {"client_id": web_apple[0], "redirect_uri": APPLE_REDIRECT} if web_apple and APPLE_REDIRECT else None,
+            "google_ios": {"client_id": GOOGLE_IOS, "server_client_id": web_google[0] if web_google else None}
+            if GOOGLE_IOS and GOOGLE_IOS in GOOGLE_IDS else None,
+            "apple_ios": APP_BUNDLE in APPLE_IDS}
 
 
 def _google(token, kind):

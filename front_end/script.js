@@ -302,8 +302,30 @@ function viewWelcome() {
 const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.7 13.2l7.8 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 const APPLE_LOGO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-4.1zM13.9 5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg>';
 function socialButtons() {
-  return `<button class="btn block social google" data-social="google">${GOOGLE_G}${esc(t("continue_google"))}</button>
-    <button class="btn block social apple" data-social="apple">${APPLE_LOGO}${esc(t("continue_apple"))}</button>`;
+  // hidden until bindSocial() knows which sign-ins work here (user, 2026-12-14: never show a broken button)
+  return `<div class="stack social-box" hidden><button class="btn block social google" data-social="google" hidden>${GOOGLE_G}${esc(t("continue_google"))}</button>
+    <button class="btn block social apple" data-social="apple" hidden>${APPLE_LOGO}${esc(t("continue_apple"))}</button></div>`;
+}
+const IS_IOS_APP = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
+  && window.Capacitor.getPlatform() === "ios");
+function socialAvailable(cfg) {
+  // iPhone app: native plugin (Google blocks web sign-in inside apps, Apple's popup cannot open there)
+  if (IS_IOS_APP()) return { google: !!cfg.google_ios, apple: !!cfg.apple_ios };
+  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return { google: false, apple: false };
+  return { google: !!cfg.google, apple: !!cfg.apple };
+}
+let socialReady = null;
+async function nativeSocial(provider, cfg) {
+  const SL = (window.Capacitor.Plugins || {}).SocialLogin;
+  if (!SL) return null;
+  if (!socialReady) socialReady = SL.initialize({ apple: {},
+    ...(cfg.google_ios ? { google: { iOSClientId: cfg.google_ios.client_id, iOSServerClientId: cfg.google_ios.server_client_id || undefined, mode: "online" } } : {}) });
+  await socialReady;
+  try {
+    const r = await SL.login({ provider, options: { scopes: provider === "apple" ? ["email", "name"] : ["email", "profile"] } });
+    const tok = r && r.result && r.result.idToken;
+    return tok ? { token: tok, kind: "id_token" } : null;
+  } catch (e) { return null; }                 // closed by the user, or failed
 }
 function loadScript(src) {
   return new Promise((ok, no) => {
@@ -315,8 +337,9 @@ function loadScript(src) {
 async function socialToken(provider) {
   // returns {token, kind} from Google / Apple, or null if the user closed the window
   S.providers = S.providers || await api("/api/auth/providers");
+  if (!socialAvailable(S.providers)[provider]) { toast(t("oauth_not_set", { name: provider === "google" ? "Google" : "Apple" })); return null; }
+  if (IS_IOS_APP()) return nativeSocial(provider, S.providers);
   const cfg = S.providers[provider];
-  if (!cfg) { toast(t("oauth_not_set", { name: provider === "google" ? "Google" : "Apple" })); return null; }
   if (provider === "google") {
     await loadScript("https://accounts.google.com/gsi/client");
     return new Promise((ok) => {
@@ -331,7 +354,17 @@ async function socialToken(provider) {
   try { const r = await AppleID.auth.signIn(); return { token: r.authorization.id_token, kind: "id_token" }; }
   catch (e) { return null; }
 }
+async function showSocial() {
+  try { S.providers = S.providers || await api("/api/auth/providers"); } catch (e) { return; }
+  const ok = socialAvailable(S.providers || {});
+  $$("[data-social]").forEach((b) => { b.hidden = !ok[b.dataset.social]; });
+  const any = ok.google || ok.apple;
+  $$(".social-box").forEach((x) => { x.hidden = !any; });
+  $$(".or-line").forEach((x) => { x.hidden = !any; });
+}
 function bindSocial() {
+  $$(".or-line").forEach((x) => { x.hidden = true; });
+  showSocial();
   $$("[data-social]").forEach((b) => b.onclick = async () => {
     const provider = b.dataset.social;
     b.disabled = true;
@@ -447,7 +480,7 @@ function viewSignin() {
     <div class="auth-top">${backBtn("#/welcome")}${langSelect("langSel")}</div>
     <div class="stack-lg" style="margin-top:28px">
       <h1>${esc(t("sign_in"))}</h1>
-      <div class="stack">${socialButtons()}</div>
+      ${socialButtons()}
       <div class="or-line"><span>${esc(t("or_divider"))}</span></div>
       <form id="f" class="stack" novalidate>
         <label class="field"><span>${esc(t("username"))}</span>
