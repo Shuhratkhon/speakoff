@@ -11,9 +11,12 @@ android {
     namespace = "com.speakoffapp.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.speakoffapp.app"
+        // Google Play package name (the Play Console app was created as com.speakoffapp.com; it can never change).
+        // The iPhone app keeps com.speakoffapp.app.
+        applicationId "com.speakoffapp.com"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
+        // Codemagic sets BUILD_NUMBER; every Play upload needs a higher versionCode.
+        versionCode((System.getenv("BUILD_NUMBER") ?: "1").toInteger() + 1)
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -22,9 +25,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Upload key: Codemagic puts the keystore on the build machine and sets these variables.
+    signingConfigs {
+        release {
+            if (System.getenv("CM_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("CM_KEY_ALIAS")
+                keyPassword System.getenv("CM_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            if (System.getenv("CM_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+            // Off: shrinking can strip classes the Capacitor plugins load by name.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
