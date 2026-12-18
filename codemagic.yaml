@@ -39,3 +39,33 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: false
+
+  # Android: builds a signed AAB (package com.speakoffapp.com) for Google Play.
+  # Signing uses the keystore uploaded in Codemagic > Team settings > Code signing identities > Android keystores,
+  # with the reference name "speakoff_upload". Upload the AAB to Play Console by hand (Closed testing).
+  android-release:
+    name: Android Play AAB
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      android_signing:
+        - speakoff_upload
+      node: 24
+      java: 21
+    # Started by hand in Codemagic (Start new build), like the iOS workflow.
+    scripts:
+      - name: Install packages
+        script: |
+          cd mobile
+          npm install --no-audit --no-fund
+      - name: Capacitor sync
+        script: |
+          cd mobile
+          npx cap sync android
+      - name: Build AAB
+        script: |
+          cd mobile/android
+          chmod +x gradlew
+          ./gradlew bundleRelease
+    artifacts:
+      - mobile/android/app/build/outputs/bundle/release/*.aab
