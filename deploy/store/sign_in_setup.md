@@ -25,3 +25,36 @@ User decision (2026-12-13): the iOS app should offer both Google and Apple sign-
 4. Add the native plugin to mobile/, use it in front_end/script.js when NATIVE is true,
    pushes, and Codemagic builds version 1.0 (build 2+).
 5. Test on a real iPhone via TestFlight before sending for review.
+
+# Google and Apple sign-in in the Android app (user, 2026-12-18)
+
+Code is in place (front_end/script.js, server/oauth.py, server/app.py route /auth/apple/android,
+mobile/android MainActivity + AndroidManifest). The Android buttons stay hidden until the steps below are done
+and the server is updated.
+
+## Google (console.cloud.google.com > project "speakoffapp" > APIs & Services > Credentials)
+Create credentials > OAuth client ID > Application type **Android**, twice (one per signing key):
+1. Name "Speakoff Android (upload key)": package `com.speakoffapp.com`,
+   SHA-1 `70:01:8F:6E:48:4F:46:C2:C0:15:A4:70:E4:A8:D5:71:CF:B2:2E:6F` (our upload key, D:\SpeakoffKeys).
+2. Name "Speakoff Android (Play signing)": package `com.speakoffapp.com`, SHA-1 from
+   Play Console > Speakoff > Test and release > App integrity > App signing > "App signing key certificate" > SHA-1.
+   (Installs from Google Play are signed with this key, so this one matters most.)
+Nothing goes into production.env for Google: the app signs in with the existing web client ID.
+
+## Apple (developer.apple.com > Certificates, Identifiers & Profiles)
+1. Identifiers > Services IDs > com.speakoffapp.signin > Sign in with Apple > Configure:
+   add return URL `https://speakoffapp.com/auth/apple/android` (keep https://speakoffapp.com/). Save.
+2. Keys > + > name "Speakoff Sign in with Apple", tick Sign in with Apple > Configure > primary App ID
+   com.speakoffapp.app > Save > Register > Download the .p8 file (only once!) and note the Key ID.
+   Team ID: top right of the developer site (Membership details).
+3. Copy the .p8 to the server (the user does this; never commit it):
+   scp -i ~/.ssh/speakoff_vps AuthKey_XXXXXXXXXX.p8 root@204.57.35.205:/opt/speakoff/server/data/apple_signin_key.p8
+4. Add to /opt/speakoff/server/data/production.env:
+   APPLE_TEAM_ID=<Team ID>
+   APPLE_KEY_ID=<Key ID>
+   APPLE_KEY_FILE=/opt/speakoff/server/data/apple_signin_key.p8
+   then `systemctl restart speakoff`.
+
+## Then
+Deploy the server code, build a new Android AAB in Codemagic, upload it to the closed test, and test both buttons
+on a real Android phone (installed from the Play test link, so the Play signing key is used).

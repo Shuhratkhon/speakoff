@@ -472,6 +472,41 @@ def auth_providers():
     return jsonify(oauth.public_config())
 
 
+@app.route("/auth/apple/android", methods=["GET", "POST"])
+def auth_apple_android():
+    """Android app, Sign in with Apple: Apple posts its one-time code here (form_post). We swap it for the ID token and
+    hand it to the app through its own link (com.speakoffapp.com://apple-login?...), where the social-login plugin
+    picks it up. Outside /api/ on purpose: the post comes from Apple's page, so it cannot carry our X-SC header."""
+    from html import escape
+    from urllib.parse import urlencode
+    form = request.form if request.method == "POST" else request.args
+    state = (form.get("state") or "")[:200]
+    query = {"state": state}
+    try:
+        if form.get("error"):
+            raise oauth.OAuthError(form.get("error"))
+        tokens = oauth.apple_code_to_id_token(form.get("code"))
+        query.update(success="true", id_token=tokens["id_token"],
+                     access_token=tokens.get("access_token") or "none", refresh_token=tokens.get("refresh_token") or "")
+    except Exception as e:                                    # cancelled, expired code, or Apple unreachable
+        print("apple android sign-in:", e, flush=True)
+        query.update(success="false")
+    pkg = oauth.ANDROID_PACKAGE
+    app_link = f"{pkg}://apple-login?{urlencode(query)}"
+    intent_link = f"intent://apple-login?{urlencode(query)}#Intent;scheme={pkg};package={pkg};end"
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Speakoff</title>
+<style>body{{font-family:system-ui,sans-serif;text-align:center;padding:48px 20px;background:#0f1020;color:#fff}}
+a{{display:inline-block;margin-top:18px;padding:14px 26px;border-radius:12px;background:#7c5cff;color:#fff;text-decoration:none;font-weight:600}}</style>
+</head><body><p>Returning to Speakoff…</p><a href="{escape(intent_link)}">Open Speakoff</a>
+<script>location.replace({json.dumps(intent_link)});setTimeout(function(){{location.href={json.dumps(app_link)}}},1500);</script>
+</body></html>"""
+    resp = app.response_class(page, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 @app.post("/api/auth/oauth")
 def auth_oauth():
     """Google / Apple: sign in if the account is known, else continue to "choose a username"."""

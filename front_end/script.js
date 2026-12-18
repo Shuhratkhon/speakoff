@@ -308,12 +308,19 @@ function socialButtons() {
 }
 const IS_IOS_APP = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
   && window.Capacitor.getPlatform() === "ios");
+const IS_ANDROID_APP = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
+  && window.Capacitor.getPlatform() === "android");
 function socialAvailable(cfg) {
   // iPhone app: native plugin (Google blocks web sign-in inside apps, Apple's popup cannot open there)
   // only builds that contain the plugin show the buttons (build 1 under review has none: email only there)
   if (IS_IOS_APP()) {
     const has = !!(window.Capacitor.Plugins || {}).SocialLogin;
     return { google: has && !!cfg.google_ios, apple: has && !!cfg.apple_ios };
+  }
+  // Android app (user, 2026-12-18): Google via Credential Manager (web client ID), Apple via Apple's web page + our return page
+  if (IS_ANDROID_APP()) {
+    const has = !!(window.Capacitor.Plugins || {}).SocialLogin;
+    return { google: has && !!cfg.google_android, apple: has && !!cfg.apple_android };
   }
   if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return { google: false, apple: false };
   return { google: !!cfg.google, apple: !!cfg.apple };
@@ -322,11 +329,17 @@ let socialReady = null;
 async function nativeSocial(provider, cfg) {
   const SL = (window.Capacitor.Plugins || {}).SocialLogin;
   if (!SL) return null;
-  if (!socialReady) socialReady = SL.initialize({ apple: {},
-    ...(cfg.google_ios ? { google: { iOSClientId: cfg.google_ios.client_id, iOSServerClientId: cfg.google_ios.server_client_id || undefined, mode: "online" } } : {}) });
-  await socialReady;
+  const android = IS_ANDROID_APP();
+  if (!socialReady) socialReady = SL.initialize(android
+    ? { ...(cfg.google_android ? { google: { webClientId: cfg.google_android, mode: "online" } } : {}),
+        ...(cfg.apple_android ? { apple: { clientId: cfg.apple_android.client_id, redirectUrl: cfg.apple_android.redirect_uri } } : {}) }
+    : { apple: {},
+        ...(cfg.google_ios ? { google: { iOSClientId: cfg.google_ios.client_id, iOSServerClientId: cfg.google_ios.server_client_id || undefined, mode: "online" } } : {}) });
+  try { await socialReady; } catch (e) { socialReady = null; return null; }
   try {
-    const r = await SL.login({ provider, options: { scopes: provider === "apple" ? ["email", "name"] : ["email", "profile"] } });
+    // Android Google: no scopes (email + profile come by default; the plugin refuses extra ones there)
+    const options = provider === "apple" ? { scopes: ["email", "name"] } : android ? {} : { scopes: ["email", "profile"] };
+    const r = await SL.login({ provider, options });
     const tok = r && r.result && r.result.idToken;
     return tok ? { token: tok, kind: "id_token" } : null;
   } catch (e) { return null; }                 // closed by the user, or failed
@@ -342,7 +355,7 @@ async function socialToken(provider) {
   // returns {token, kind} from Google / Apple, or null if the user closed the window
   S.providers = S.providers || await api("/api/auth/providers");
   if (!socialAvailable(S.providers)[provider]) { toast(t("oauth_not_set", { name: provider === "google" ? "Google" : "Apple" })); return null; }
-  if (IS_IOS_APP()) return nativeSocial(provider, S.providers);
+  if (IS_IOS_APP() || IS_ANDROID_APP()) return nativeSocial(provider, S.providers);
   const cfg = S.providers[provider];
   if (provider === "google") {
     await loadScript("https://accounts.google.com/gsi/client");
