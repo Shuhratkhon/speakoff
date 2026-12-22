@@ -69,8 +69,10 @@ def end(uid, reason="expired"):
 
 
 def expire(user):
-    """A store / web plan whose paid time (plus a short grace) is over goes back to Free, in case a webhook was missed."""
-    if user["plan"] != "free" and user["plan_source"] in ("store", "web") and user["plan_renews"]:
+    """A bought or gifted plan whose time is over goes back to Free (also covers a missed store webhook)."""
+    if user["plan_period"] == "credits":                     # Plus bought with credits: shop.expire() ends it
+        return user
+    if user["plan"] != "free" and user["plan_source"] in ("store", "web", "gift") and user["plan_renews"]:
         if clock.today() > datetime.fromisoformat(user["plan_renews"]).date() + timedelta(days=GRACE_DAYS):
             end(user["id"])
             return db.one("SELECT * FROM users WHERE id=?", user["id"])
